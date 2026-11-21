@@ -19,7 +19,7 @@ FileMaker は DDR を、データベースファイルごとに 1 つの大き�
 
 このスキルを使った移行プロジェクトです。
 
-- [migrate-karbonfm](https://gh.ali360.cloudns.ch/solutionscay/migrate-karbonfm): オープンソースの FileMaker CRM である KarbonFM を、macOS、Windows、Linux 向けのデスクトップアプリに移行するプロジェクトです。
+- [migrate-karbonfm](https://github.com/solutionscay/migrate-karbonfm): オープンソースの FileMaker CRM である KarbonFM を、macOS、Windows、Linux 向けのデスクトップアプリに移行するプロジェクトです。
 
 ## 必要なもの
 
