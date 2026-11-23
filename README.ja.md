@@ -20,6 +20,7 @@ FileMaker は DDR を、データベースファイルごとに 1 つの大き�
 このスキルを使った移行プロジェクトです。
 
 - [migrate-karbonfm](https://github.com/solutionscay/migrate-karbonfm): オープンソースの FileMaker CRM である KarbonFM を、macOS、Windows、Linux 向けのデスクトップアプリに移行するプロジェクトです。
+- [migrate-mortgage-bankers-association](https://github.com/solutionscay/migrate-mortgage-bankers-association): 住宅ローン銀行家協会の 3 ファイル構成の FileMaker バックオフィス（大会、スクール、一括メール送信）のデモ移行計画とデザインページです。データは合成データです。
 
 ## 必要なもの
 
