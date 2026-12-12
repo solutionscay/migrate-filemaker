@@ -21,7 +21,7 @@ FileMaker は DDR を、データベースファイルごとに 1 つの大き�
 
 - [migrate-karbonfm](https://github.com/solutionscay/migrate-karbonfm): オープンソースの FileMaker CRM である KarbonFM を、macOS、Windows、Linux 向けのデスクトップアプリに移行するプロジェクトです。
 - [migrate-mortgage-bankers-association](https://github.com/solutionscay/migrate-mortgage-bankers-association): 住宅ローン銀行家協会の 3 ファイル構成の FileMaker バックオフィス（大会、スクール、一括メール送信）のデモ移行計画とデザインページです。データは合成データです。
-- [migrate-bad-idea](https://gh.ali360.cloudns.ch/solutionscay/migrate-bad-idea): 板金工場の FileMaker 案件管理システム（github.com/BluesFan44/BadIdeaSupplyCo で公開されているファイル）を、Avalonia のデスクトップクライアントと、SQLite と SignalR を使う ASP.NET Core サーバーに移行するプロジェクトです。移行計画と最初のインクリメントを進めています。
+- [migrate-bad-idea](https://github.com/solutionscay/migrate-bad-idea): 板金工場の FileMaker 案件管理システム（github.com/BluesFan44/BadIdeaSupplyCo で公開されているファイル）を、Avalonia のデスクトップクライアントと、SQLite と SignalR を使う ASP.NET Core サーバーに移行するプロジェクトです。移行計画と最初のインクリメントを進めています。
 
 ## 必要なもの
 
