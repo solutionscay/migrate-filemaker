@@ -21,6 +21,7 @@ Migration projects that use this skill.
 
 - [migrate-karbonfm](https://github.com/solutionscay/migrate-karbonfm): migration of KarbonFM, an open-source FileMaker CRM, to a desktop app for macOS, Windows and Linux.
 - [migrate-mortgage-bankers-association](https://github.com/solutionscay/migrate-mortgage-bankers-association): demo migration plan and design pages for a three-file FileMaker back office of a mortgage bankers association (conventions, a school, bulk e-mail), on synthetic data.
+- [migrate-bad-idea](https://gh.ali360.cloudns.ch/solutionscay/migrate-bad-idea): migration of a sheet-metal shop's FileMaker job tracker (the public file from github.com/BluesFan44/BadIdeaSupplyCo) to an Avalonia desktop client and an ASP.NET Core server with SQLite and SignalR. The plan and the first increment are in progress.
 
 ## What you need
 
