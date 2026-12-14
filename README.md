@@ -6,8 +6,6 @@ English | [日本語](README.ja.md)
 
 ![status](https://img.shields.io/badge/status-active%20development-orange)
 ![tests](https://img.shields.io/badge/tests-95%20passing-brightgreen)
-![real DDRs](https://img.shields.io/badge/real%20DDRs-15%20sets%2C%2063k%20objects-blue)
-![calculations](https://img.shields.io/badge/calculations%20rendered-620k%20of%20620k-brightgreen)
 ![python](https://img.shields.io/badge/python-3%20%C2%B7%20stdlib%20only-3776AB)
 ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 

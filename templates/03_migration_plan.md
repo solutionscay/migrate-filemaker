@@ -23,7 +23,7 @@ Define increments around usable, authorized workflows—not generic CRUD layers.
 
 Each increment must implement its server-side invariants and negative authorization tests before exposing the workflow.
 
-Say whether increments go live one at a time or only set build order. When modules share core tables (cases, people) and nothing writes back to FileMaker, a split go-live means two systems of record; state the choice and its D- id. A policy that spans increments is owned by the first increment that needs it and retested by the later ones.
+Say whether increments go live one at a time or only set build order. When modules share core tables (for example customers and orders) and nothing writes back to FileMaker, a split go-live means two systems of record; state the choice and its D- id. A policy that spans increments is owned by the first increment that needs it and retested by the later ones.
 
 ## Foundation gates
 

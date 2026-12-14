@@ -10,16 +10,14 @@ WHY THIS EXISTS
 parse_ddr.py has a verify() self-check, but it only reconciles COUNTS against
 the raw XML. Counts cannot see semantic corruption. The worst defect this parser
 ever shipped -- get_calculation deleting every field reference, turning
-"Get ( AccountName ) <> Case_Notes::log_created_account" into
+"Get ( AccountName ) <> Inventory_Notes::created_by_account" into
 "Get ( AccountName ) <>" -- changes no count at all. verify() would have passed
-it. It corrupted 9,148 field references across 6,229 calculations in gold, drove
-a "drop" recommendation on live restitution accounting, and inverted the
-documented meaning of the single largest authorization rule.
+it, and the output still read as a plausible formula with another meaning.
 
 So this test asserts VALUES, not counts. Each test names the defect it guards
 and fails with the concrete wrong output, not a number that is off by one.
 
-See tests/README.md and docs/013_ddr-extractor-audit.md (in the dacw repo).
+See tests/README.md.
 """
 
 import io
@@ -56,7 +54,7 @@ SRC = "Mini.fmp12"
 EXPECTED_TABLES = [
     {
         "id": "1",
-        "name": "Intakes",
+        "name": "Stocktakes",
         "records": 3,
         "fields": [
             {
@@ -74,12 +72,12 @@ EXPECTED_TABLES = [
         "calculated": [
             {
                 "id": "2",
-                "name": "Restitution_Owed_Display",
+                "name": "counted_qty_display",
                 "data_type": "Number",
                 "field_type": "Calculated",
-                # A single FieldRef chunk. This key going missing is the exact
-                # signature that made 8 live fields look formula-less.
-                "calculation": "LINE_ITEMS_Restitution::Balance_Due",
+                # A single FieldRef chunk. If this key goes missing, the field
+                # looks formula-less.
+                "calculation": "Stocktake_Lines::counted_qty",
             }
         ],
         "summary": [
@@ -99,18 +97,18 @@ EXPECTED_TABLES = [
 ]
 
 EXPECTED_OCCURRENCES = [
-    {"id": "1001", "name": "Intakes", "base_table": "Intakes", "base_table_id": "1",
+    {"id": "1001", "name": "Stocktakes", "base_table": "Stocktakes", "base_table_id": "1",
      "source_file": SRC},
-    {"id": "1002", "name": "LINE_ITEMS_Restitution", "base_table": "Intakes",
+    {"id": "1002", "name": "Stocktake_Lines", "base_table": "Stocktakes",
      "base_table_id": "1", "source_file": SRC},
 ]
 
 EXPECTED_RELATIONSHIPS = [
     {
         "id": "1",
-        "left_table": "Intakes",
-        "right_table": "LINE_ITEMS_Restitution",
-        "predicates": [{"operator": "Equal", "left_field": "ID", "right_field": "Intake_ID"}],
+        "left_table": "Stocktakes",
+        "right_table": "Stocktake_Lines",
+        "predicates": [{"operator": "Equal", "left_field": "ID", "right_field": "stocktake_id"}],
         # <LeftTable cascadeCreate="True">: the flag lives on the table side.
         "left_options": {"allow_create": True},
         "source_file": SRC,
@@ -120,39 +118,39 @@ EXPECTED_RELATIONSHIPS = [
 EXPECTED_LAYOUTS = [
     {
         "id": "11",
-        "name": "Intake Detail",
+        "name": "Stocktake Detail",
         "width": "690",
         "in_menu": True,
-        "table": "Intakes",
+        "table": "Stocktakes",
         "fields": [
-            {"table": "Intakes", "field": "ID"},
-            {"table": "LINE_ITEMS_Restitution", "field": "Balance_Due"},
+            {"table": "Stocktakes", "field": "ID"},
+            {"table": "Stocktake_Lines", "field": "counted_qty"},
         ],
         "portals": [
-            {"table": "LINE_ITEMS_Restitution",
-             "fields": [{"table": "LINE_ITEMS_Restitution", "field": "Balance_Due"}]}
+            {"table": "Stocktake_Lines",
+             "fields": [{"table": "Stocktake_Lines", "field": "counted_qty"}]}
         ],
         "buttons": [
             # A plain ButtonObj -- ignored outright by the original parser.
             {"action": "Perform Script", "button_type": "ButtonObj",
              "object_key": "2",
-             "script": "Send Officer Dispositions", "script_id": "79",
-             "description": "Perform Script [ “Send Officer Dispositions” ]"},
+             "script": "Send Stocktake Summary", "script_id": "31",
+             "description": "Perform Script [ “Send Stocktake Summary” ]"},
             # A GroupButtonObj container whose Step is one level deeper.
             {"action": "Perform Script", "button_type": "GroupButtonObj",
              "object_key": "3",
-             "script": "Set is_Closed from GJ Status", "script_id": "1539",
-             "description": "Perform Script [ “Set is_Closed from GJ Status” ]"},
+             "script": "Set Review Flag", "script_id": "33",
+             "description": "Perform Script [ “Set Review Flag” ]"},
         ],
         "source_file": SRC,
     },
     {
         "id": "12",
-        "name": "Restitution Report",
+        "name": "Inventory Summary",
         "width": "690",
         "in_menu": True,
         "group": "Reports",
-        "table": "Intakes",
+        "table": "Stocktakes",
         "fields": [],
         "portals": [],
         "buttons": [],
@@ -164,39 +162,39 @@ EXPECTED_SCRIPTS = [
     {
         # Declared at ScriptCatalog ROOT. group == "".
         "id": "1",
-        "name": "Open",
+        "name": "Initialize Stocktake",
         "group": "",
         "in_menu": False,
         "steps": [
             {"id": "1", "name": "Perform Script", "enable": "True",
-             "step_text": "Perform Script [ “Set User Information at Login” ]",
-             "params": {"script": "Set User Information at Login", "script_id": "794"}},
+             "step_text": "Perform Script [ “Load Operator Preferences” ]",
+             "params": {"script": "Load Operator Preferences", "script_id": "32"}},
             # Hardcoded values are emitted exactly as the DDR has them.
             {"id": "90", "name": "Set Variable", "enable": "True",
-             "step_text": 'Set Variable [ $password ; Value: "hunter2-from-the-ddr" ]',
-             "params": {"variable": "$password", "value": '"hunter2-from-the-ddr"'}},
+             "step_text": 'Set Variable [ $password ; Value: "fixture-password-placeholder" ]',
+             "params": {"variable": "$password", "value": '"fixture-password-placeholder"'}},
             {"id": "91", "name": "Set Variable", "enable": "True",
-             "step_text": 'Set Variable [ $apikey ; Value: "AKIAIOSFODNN7EXAMPLE" ]',
-             "params": {"calculation": 'Let ( $api_key = "AKIAIOSFODNN7EXAMPLE" ; $api_key )',
+             "step_text": 'Set Variable [ $apikey ; Value: "fixture-api-key-placeholder" ]',
+             "params": {"calculation": 'Let ( $api_key = "fixture-api-key-placeholder" ; $api_key )',
                         "variable": "$apikey"}},
             {"id": "92", "name": "Set Field", "enable": "True",
-             "step_text": 'Set Field [ Intakes::Status; If ( Intakes::Kind = "Token" ; "yes" ; "no" ) ]'},
+             "step_text": 'Set Field [ Stocktakes::scan_status; If ( Stocktakes::item_kind = "Token" ; "yes" ; "no" ) ]'},
             {"id": "2", "name": "Set Field", "enable": "True",
-             "step_text": "Set Field [ Intakes::is_Closed; 1 ]",
-             "params": {"field": "is_Closed", "calculation": "1"}},
+             "step_text": "Set Field [ Stocktakes::is_reviewed; 1 ]",
+             "params": {"field": "is_reviewed", "calculation": "1"}},
         ],
         "source_file": SRC,
     },
     {
-        "id": "1539",
-        "name": "Set is_Closed from GJ Status",
-        "group": "Modules/Grand Jury",
+        "id": "33",
+        "name": "Set Review Flag",
+        "group": "Inventory/Review",
         "in_menu": True,
         "steps": [
             {"id": "1", "name": "If", "enable": "True",
-             "step_text": 'If [ Grand_Jury_Docket_Display::GJ_Disposition = "No Billed" ]',
+             "step_text": 'If [ Review_Queue::review_status = "Recount Required" ]',
              "params": {
-                 "calculation": 'Grand_Jury_Docket_Display::GJ_Disposition = "No Billed"'}},
+                 "calculation": 'Review_Queue::review_status = "Recount Required"'}},
             # No params: a bare "End If" has no structured children. step_text is
             # the only thing that makes it readable.
             {"id": "2", "name": "End If", "enable": "True", "step_text": "End If"},
@@ -206,15 +204,15 @@ EXPECTED_SCRIPTS = [
 ]
 
 EXPECTED_VALUE_LISTS = [
-    {"id": "1", "name": "Case Status", "type": "custom", "values": ["Open", "Closed"],
+    {"id": "1", "name": "Stocktake Status", "type": "custom", "values": ["Counting", "Reconciled"],
      "source_file": SRC}
 ]
 
 EXPECTED_ACCOUNTS = [
     {"id": "1", "name": "[Guest]", "status": "Inactive",
      "privilege_set": "[Read-Only Access]", "empty_password": "False", "source_file": SRC},
-    {"id": "2", "name": "tenloe", "status": "Active",
-     "privilege_set": "Manager", "empty_password": "False", "source_file": SRC},
+    {"id": "2", "name": "fixture_account", "status": "Active",
+     "privilege_set": "Inventory Supervisor", "empty_password": "False", "source_file": SRC},
 ]
 
 _FULL_ACCESS_ACCESS = {
@@ -224,12 +222,12 @@ _FULL_ACCESS_ACCESS = {
     "value_lists": {"value": "Modifiable", "allow_creation": "True"},
 }
 
-_MANAGER_ACCESS = {
+_SUPERVISOR_ACCESS = {
     "records": {
         "value": "Custom",
         "tables": [
             {
-                "table": "Intakes",
+                "table": "Stocktakes",
                 "create": "True",
                 "view": "Limited",
                 "edit": "False",
@@ -237,10 +235,10 @@ _MANAGER_ACCESS = {
                 "field_access": "Limited",
                 # THE row-level security predicate. It only survives because
                 # get_calculation resolves FieldRef children.
-                "view_calculation": "not Investigation_boolean and not isAdmin_Private",
+                "view_calculation": "not requires_review and not is_internal_only",
                 "fields": [
                     {"field": "ID", "restriction": "ViewOnly"},
-                    {"field": "Restitution_Owed_Display", "restriction": "Modifiable"},
+                    {"field": "counted_qty_display", "restriction": "Modifiable"},
                 ],
             },
             {
@@ -258,26 +256,26 @@ _MANAGER_ACCESS = {
     # FileMaker emits Layouts/LayoutList/Layout/LayoutAccess: LayoutAccess is a
     # CHILD of Layout carrying value=, not a sibling carrying name=, and
     # DataAccess is LayoutAccess's SIBLING. Reading LayoutList/LayoutAccess
-    # directly matched nothing and silently dropped every per-layout grant
-    # (236 in gold's RCDA_Schema). Same wrapper trap as ConditionalFormatting's
+    # directly matched nothing and silently dropped every per-layout grant.
+    # Same wrapper trap as ConditionalFormatting's
     # <Item>. This now guards against the regression.
     "layouts": {
         "value": "Custom",
         "allow_creation": "False",
         "items": [
             {
-                "layout": "Intake Detail",
+                "layout": "Stocktake Detail",
                 "id": "11",
                 "access": "Modifiable",
                 "data_access": "Modifiable",
             }
         ],
     },
-    # No "items" for these two, and that is CORRECT rather than lossy: measured
-    # across all 13 offices, Scripts is only ever ExecutableOnly/Modifiable/
-    # NoAccess and ValueLists only ViewOnly/Modifiable/NoAccess. Neither is ever
-    # "Custom", so no per-item list exists to parse and its shape has never been
-    # observed. The parser deliberately does not guess at one.
+    # No "items" for these two, and that is CORRECT rather than lossy: in the
+    # DDRs seen so far Scripts is only ExecutableOnly/Modifiable/NoAccess and
+    # ValueLists only ViewOnly/Modifiable/NoAccess. Neither is "Custom", so no
+    # per-item list exists to parse and its shape has not been observed. The
+    # parser deliberately does not guess at one.
     "scripts": {"value": "ExecutableOnly", "allow_creation": "False"},
     "value_lists": {"value": "ViewOnly", "allow_creation": "False"},
 }
@@ -295,7 +293,7 @@ _FULL_ACCESS_ATTRS = {
     "comment": "access to everything",
 }
 
-_MANAGER_ATTRS = {
+_SUPERVISOR_ATTRS = {
     "id": "2",
     "menu": "All",
     "printing": "True",
@@ -322,31 +320,31 @@ EXPECTED_PRIVILEGES = [
     ),
     dict(
         {
-            "name": "Manager",
+            "name": "Inventory Supervisor",
             "source_files": [SRC],
-            "attrs_by_file": {SRC: _MANAGER_ATTRS},
-            "access_by_file": {SRC: _MANAGER_ACCESS},
+            "attrs_by_file": {SRC: _SUPERVISOR_ATTRS},
+            "access_by_file": {SRC: _SUPERVISOR_ACCESS},
             "access_source_file": SRC,
         },
-        **_MANAGER_ATTRS,
-        **_MANAGER_ACCESS,
+        **_SUPERVISOR_ATTRS,
+        **_SUPERVISOR_ACCESS,
     ),
 ]
 
 EXPECTED_CUSTOM_FUNCTIONS = [
-    {"id": "1", "name": "TrimAll2", "parameters": "theValue", "visible": "True",
+    {"id": "1", "name": "NormalizeLabel", "parameters": "theValue", "visible": "True",
      "calculation": 'Trim ( Substitute ( theValue ; "  " ; " " ) )', "source_file": SRC}
 ]
 
 EXPECTED_CONDITIONAL_FORMATTING = [
     {
-        "object_name": "Juvenile_flag",
+        "object_name": "recount_badge",
         "object_type": "Field",
         "condition_type": "0",
         "flags": "3",
-        "formula": "Intakes::Juvenile_boolean",
+        "formula": "Stocktakes::needs_recount",
         "format_css": "self:normal .self { color: rgba(85.098%,4.31373%,0%,1); }",
-        "layout": "Intake Detail",
+        "layout": "Stocktake Detail",
         "layout_id": "11",
         "source_file": SRC,
     }
@@ -354,14 +352,14 @@ EXPECTED_CONDITIONAL_FORMATTING = [
 
 EXPECTED_HIDE_CONDITIONS = [
     {
-        # 92.5% of gold objects carry no name attribute. "" is correct here.
+        # Most layout objects carry no name attribute. "" is correct here.
         "object_name": "",
         "object_type": "Button",
         # Truncating this to "Get ( AccountName ) ≠" is the defect that got
         # read as "hardcoded account name (stripped by DDR)". It is a row-level
         # author-ownership check.
-        "formula": "Get ( AccountName ) ≠ Case_Notes::log_created_account",
-        "layout": "Intake Detail",
+        "formula": "Get ( AccountName ) ≠ Inventory_Notes::created_by_account",
+        "layout": "Stocktake Detail",
         "layout_id": "11",
         "source_file": SRC,
     },
@@ -369,8 +367,8 @@ EXPECTED_HIDE_CONDITIONS = [
         "object_name": "stale_banner",
         "object_type": "Text",
         # Produced by the chunk-walker fallback, not by <Calculation> text.
-        "formula": "IsEmpty ( LINE_ITEMS_Restitution::Balance_Due )",
-        "layout": "Restitution Report",
+        "formula": "IsEmpty ( Stocktake_Lines::counted_qty )",
+        "layout": "Inventory Summary",
         "layout_id": "12",
         "source_file": SRC,
     },
@@ -406,8 +404,8 @@ class GoldenFixtureTest(unittest.TestCase):
     # ─── D1: get_calculation ────────────────────────────────────────────
 
     def test_d1_calculation_reads_direct_text_not_a_Text_child(self):
-        """<Calculation> holds the formula as direct text; 0/36,051 gold calcs
-        have a <Text> child. Any code reading Calculation/Text is dead."""
+        """<Calculation> holds the formula as direct text and has no <Text>
+        child. Any code reading Calculation/Text is dead."""
         field = self.results["tables"][0]["fields"][0]
         self.assertEqual(field["auto_enter"]["calculation"], "Get ( UUID )")
 
@@ -418,13 +416,13 @@ class GoldenFixtureTest(unittest.TestCase):
         hide = {h["object_type"]: h["formula"] for h in self.results["hide_conditions"]}
 
         self.assertEqual(
-            hide["Button"], "Get ( AccountName ) ≠ Case_Notes::log_created_account",
+            hide["Button"], "Get ( AccountName ) ≠ Inventory_Notes::created_by_account",
             "field operand deleted from a hide formula -- this is D1, the defect "
             "no count check can see",
         )
         # Belt and braces: the truncated form must never be what we emit.
         self.assertNotEqual(hide["Button"], "Get ( AccountName ) ≠")
-        self.assertIn("Case_Notes::log_created_account", hide["Button"])
+        self.assertIn("Inventory_Notes::created_by_account", hide["Button"])
 
     def test_d1_chunk_walker_fallback_resolves_fields_and_strips_indentation(self):
         """The fallback walker is where the operand deletion lived. It must
@@ -432,14 +430,13 @@ class GoldenFixtureTest(unittest.TestCase):
         indentation that surrounds a FieldRef's nested child."""
         formula = next(h["formula"] for h in self.results["hide_conditions"]
                        if h["object_name"] == "stale_banner")
-        self.assertEqual(formula, "IsEmpty ( LINE_ITEMS_Restitution::Balance_Due )")
+        self.assertEqual(formula, "IsEmpty ( Stocktake_Lines::counted_qty )")
 
     def test_d1_single_fieldref_calculation_is_not_formula_less(self):
         """When a calculation is a SINGLE FieldRef chunk the whole formula used
         to render to whitespace, get_calculation returned None, and the field
-        surfaced as having no formula. That is what produced the 8 false 'drop'
-        recommendations -- including on Line_Items::Allocations, whose real
-        formula excludes voided rows."""
+        surfaced as having no formula, which reads downstream as a field to
+        drop."""
         calc_field = self.results["tables"][0]["calculated"][0]
         self.assertIn(
             "calculation", calc_field,
@@ -447,23 +444,23 @@ class GoldenFixtureTest(unittest.TestCase):
             "explorers read this as 'formula was removed' and recommend dropping "
             "the field",
         )
-        self.assertEqual(calc_field["calculation"], "LINE_ITEMS_Restitution::Balance_Due")
+        self.assertEqual(calc_field["calculation"], "Stocktake_Lines::counted_qty")
 
     def test_d1_row_level_security_predicate_survives(self):
-        manager = next(p for p in self.results["privileges"] if p["name"] == "Manager")
-        intakes = manager["records"]["tables"][0]
-        self.assertEqual(intakes["view_calculation"],
-                         "not Investigation_boolean and not isAdmin_Private")
+        supervisor = next(p for p in self.results["privileges"] if p["name"] == "Inventory Supervisor")
+        stocktakes = supervisor["records"]["tables"][0]
+        self.assertEqual(stocktakes["view_calculation"],
+                         "not requires_review and not is_internal_only")
 
     # ─── D2: ungrouped scripts ──────────────────────────────────────────
 
     def test_d2_root_level_script_is_not_dropped(self):
         """ScriptCatalog holds scripts at its root as well as inside Groups.
-        Descending only into Groups dropped 1,860 of 17,870 scripts repo-wide --
-        startup, login, routing and case-closure logic, with their bodies."""
+        Descending only into Groups dropped every ungrouped script -- startup,
+        login and routing logic, with their bodies."""
         names = [s["name"] for s in self.results["scripts"]]
-        self.assertIn("Open", names, "root-level script dropped -- this is D2")
-        root = next(s for s in self.results["scripts"] if s["name"] == "Open")
+        self.assertIn("Initialize Stocktake", names, "root-level script dropped -- this is D2")
+        root = next(s for s in self.results["scripts"] if s["name"] == "Initialize Stocktake")
         self.assertEqual(root["group"], "")
         # The point is that the BODY survives, not the exact count -- the golden
         # comparison pins the body. Asserting an exact count here just means this
@@ -474,28 +471,28 @@ class GoldenFixtureTest(unittest.TestCase):
 
     def test_d2_grouped_script_keeps_its_group_path(self):
         grouped = next(s for s in self.results["scripts"]
-                       if s["name"] == "Set is_Closed from GJ Status")
-        self.assertEqual(grouped["group"], "Modules/Grand Jury")
+                       if s["name"] == "Set Review Flag")
+        self.assertEqual(grouped["group"], "Inventory/Review")
 
     # ─── separators ─────────────────────────────────────────────────────
 
     def test_separator_scripts_are_filtered_at_root_and_in_groups(self):
         """FileMaker '-' pseudo-scripts are menu separators. They were dropped at
-        root (with the real scripts) and KEPT in groups -- 91 junk rows in gold's
-        shipped list. Both root and grouped separators must go."""
+        root (with the real scripts) and KEPT in groups as junk rows. Both root
+        and grouped separators must go."""
         self.assertEqual([s["name"] for s in self.results["scripts"]],
-                         ["Open", "Set is_Closed from GJ Status"])
+                         ["Initialize Stocktake", "Set Review Flag"])
 
     def test_separator_layout_is_filtered(self):
         self.assertEqual([l["name"] for l in self.results["layouts"]],
-                         ["Intake Detail", "Restitution Report"])
+                         ["Stocktake Detail", "Inventory Summary"])
 
     # ─── D3: conditional formatting ─────────────────────────────────────
 
     def test_d3_conditional_formatting_is_extracted(self):
         """<Condition> is nested under <Item>; findall is non-recursive, so a
-        direct lookup returned [] for 100% of blocks. All 13 offices shipped a
-        2-byte 09_conditional_formatting.json."""
+        direct lookup returned [] for every block and the spec came out
+        empty."""
         self.assertEqual(len(self.results["conditional_formatting"]), 1,
                          "conditional formatting extracted 0 rules -- this is D3")
 
@@ -507,7 +504,7 @@ class GoldenFixtureTest(unittest.TestCase):
         rule = self.results["conditional_formatting"][0]
         self.assertEqual(rule["condition_type"], "0")
         self.assertEqual(rule["flags"], "3")
-        self.assertEqual(rule["formula"], "Intakes::Juvenile_boolean")
+        self.assertEqual(rule["formula"], "Stocktakes::needs_recount")
         self.assertEqual(rule["format_css"],
                          "self:normal .self { color: rgba(85.098%,4.31373%,0%,1); }")
 
@@ -517,58 +514,58 @@ class GoldenFixtureTest(unittest.TestCase):
         """The parser used to emit every privilege set as bare {id, name}: no
         per-table grants, no field-level restrictions, no row-level predicates.
         The RBAC design was then built from hide formulas instead."""
-        manager = next(p for p in self.results["privileges"] if p["name"] == "Manager")
+        supervisor = next(p for p in self.results["privileges"] if p["name"] == "Inventory Supervisor")
         self.assertNotEqual(
-            set(manager) - {"source_files", "attrs_by_file", "access_by_file",
+            set(supervisor) - {"source_files", "attrs_by_file", "access_by_file",
                             "access_source_file"},
             {"id", "name"},
             "privilege set emitted as bare {id, name} -- this is D4",
         )
-        self.assertEqual(manager["records"]["value"], "Custom")
-        self.assertEqual([t["table"] for t in manager["records"]["tables"]],
-                         ["Intakes", "[Any New Table]"])
+        self.assertEqual(supervisor["records"]["value"], "Custom")
+        self.assertEqual([t["table"] for t in supervisor["records"]["tables"]],
+                         ["Stocktakes", "[Any New Table]"])
 
     def test_d4_field_level_access_restrictions_are_extracted(self):
-        manager = next(p for p in self.results["privileges"] if p["name"] == "Manager")
-        intakes = manager["records"]["tables"][0]
-        self.assertEqual(intakes["field_access"], "Limited")
-        self.assertEqual(intakes["fields"],
+        supervisor = next(p for p in self.results["privileges"] if p["name"] == "Inventory Supervisor")
+        stocktakes = supervisor["records"]["tables"][0]
+        self.assertEqual(stocktakes["field_access"], "Limited")
+        self.assertEqual(stocktakes["fields"],
                          [{"field": "ID", "restriction": "ViewOnly"},
-                          {"field": "Restitution_Owed_Display", "restriction": "Modifiable"}])
+                          {"field": "counted_qty_display", "restriction": "Modifiable"}])
 
     def test_d4_privilege_set_attributes_are_captured(self):
-        manager = next(p for p in self.results["privileges"] if p["name"] == "Manager")
+        supervisor = next(p for p in self.results["privileges"] if p["name"] == "Inventory Supervisor")
         for attr in ("menu", "printing", "exporting", "idleDisconnect", "manageAccounts",
                      "managedExtended", "allowModifyPassword", "overrideValidationWarning",
                      "comment"):
-            self.assertIn(attr, manager)
+            self.assertIn(attr, supervisor)
 
     def test_d4_merge_security_keeps_the_access_block(self):
         """merge_security used to dedup privilege sets by name and keep the first
         occurrence -- which discarded the recovered model, because the files sort
         UI-first and the UI file carries only a coarse grant."""
-        manager = next(p for p in self.results["privileges"] if p["name"] == "Manager")
-        self.assertEqual(manager["access_source_file"], SRC)
-        self.assertIn("tables", manager["access_by_file"][SRC]["records"])
+        supervisor = next(p for p in self.results["privileges"] if p["name"] == "Inventory Supervisor")
+        self.assertEqual(supervisor["access_source_file"], SRC)
+        self.assertIn("tables", supervisor["access_by_file"][SRC]["records"])
 
     # ─── D6: buttons ────────────────────────────────────────────────────
 
     def test_d6_plain_buttonobj_is_extracted(self):
-        """Only GroupButtonObj was handled. 1,617 Step-bearing ButtonObj were
-        ignored in gold alone; 24,018 across the swept offices."""
+        """Only GroupButtonObj was handled. Step-bearing ButtonObj were
+        ignored."""
         layout = self.results["layouts"][0]
         scripts = {b["script"] for b in layout["buttons"]}
-        self.assertIn("Send Officer Dispositions", scripts,
+        self.assertIn("Send Stocktake Summary", scripts,
                       "plain ButtonObj ignored -- this is D6")
 
     def test_d6_nested_step_in_groupbuttonobj_is_extracted(self):
-        """1,140 of gold's 5,256 GroupButtonObj are containers whose Step sits a
-        level deeper than el.find('Step') looks."""
+        """A GroupButtonObj can be a container whose Step sits a level deeper
+        than el.find('Step') looks."""
         layout = self.results["layouts"][0]
         nested = [b for b in layout["buttons"] if b["button_type"] == "GroupButtonObj"]
         self.assertEqual(len(nested), 1,
                          "GroupButtonObj container's nested Step missed -- this is D6")
-        self.assertEqual(nested[0]["script"], "Set is_Closed from GJ Status")
+        self.assertEqual(nested[0]["script"], "Set Review Flag")
 
     def test_d6_buttons_are_deduped_without_collapsing_distinct_actions(self):
         layout = self.results["layouts"][0]
@@ -578,7 +575,7 @@ class GoldenFixtureTest(unittest.TestCase):
 
     def test_d7_step_text_is_emitted(self):
         """The structured params are an allow-list of ~10 child tags out of ~102
-        that occur, so 62% of gold steps emitted no params at all. StepText is
+        that occur, so most steps emitted no params at all. StepText is
         FileMaker's own faithful rendering and was never read."""
         for script in self.results["scripts"]:
             for step in script["steps"]:
@@ -593,9 +590,9 @@ class GoldenFixtureTest(unittest.TestCase):
     # ─── D5: malformed input ────────────────────────────────────────────
 
     def test_d5_control_characters_are_stripped_and_warned_about(self):
-        """FileMaker emits raw C0 control chars inside <Data> (8 x 0x1E in
-        SCDA_Main). expat rejects the file; the old code swallowed the exception
-        and dropped 90% of that office's scripts with no warning and exit 0."""
+        """FileMaker can emit raw C0 control chars inside <Data>. expat rejects
+        the file; the old code swallowed the exception and dropped the whole
+        file with no warning and exit 0."""
         with open(FIXTURE, encoding="utf-16") as fh:
             src = fh.read()
         injected = src.replace("Primary key", "Primary\x1ekey", 1)
@@ -651,11 +648,11 @@ class GoldenFixtureTest(unittest.TestCase):
         step text, the value and the calculation."""
         step = self._step("90")
         self.assertEqual(step["step_text"],
-                         'Set Variable [ $password ; Value: "hunter2-from-the-ddr" ]')
-        self.assertEqual(step["params"]["value"], '"hunter2-from-the-ddr"')
+                         'Set Variable [ $password ; Value: "fixture-password-placeholder" ]')
+        self.assertEqual(step["params"]["value"], '"fixture-password-placeholder"')
         self.assertEqual(self._step("91")["params"]["calculation"],
-                         'Let ( $api_key = "AKIAIOSFODNN7EXAMPLE" ; $api_key )')
-        self.assertIn('Intakes::Kind = "Token"', self._step("92")["step_text"])
+                         'Let ( $api_key = "fixture-api-key-placeholder" ; $api_key )')
+        self.assertIn('Stocktakes::item_kind = "Token"', self._step("92")["step_text"])
 
     def _step(self, step_id):
         for script in self.results["scripts"]:
@@ -725,9 +722,9 @@ class _StubDDR:
 class MultiFileSecurityMergeTest(unittest.TestCase):
     """merge_security used to take a privilege set's id and flags from the first
     file and its access blocks plus access_source_file from the richest one. The
-    top-level record then matched no file: in a real six-file DDR a set that is
-    id="10" allowModifyPassword="True" in the file named by access_source_file
-    came out as id 11, allowModifyPassword False -- the first file's values."""
+    top-level record then matched no file: a set that is id="10"
+    allowModifyPassword="True" in the file named by access_source_file came out
+    as id 11, allowModifyPassword False -- the first file's values."""
 
     UI = "A.fmp12"    # sorts first, coarse grant
     DATA = "B.fmp12"  # the real model
@@ -794,7 +791,7 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
 
     def test_fixture_pathList_attribute_is_read(self):
         ddr, _, _, _ = parse_fixture()
-        self.assertEqual(ddr.external_data_sources[0]["paths"], ["file:Mini_Schema"])
+        self.assertEqual(ddr.external_data_sources[0]["paths"], ["file:Inventory_Data"])
 
     def test_pathList_entries_split_without_breaking_spaced_names(self):
         self.assertEqual(
@@ -809,10 +806,10 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
             ("file:Name", "Name"),
             ("file:Name Name", "Name Name"),
             ("file:Name_9.fmp12", "Name_9.fmp12"),
-            ("fmnet:/host/Name", "Name"),
+            ("fmnet:/example/Name", "Name"),
             ("fmnet:/host.example.test/Name_Name", "Name_Name"),
-            ("fmnet:/1.2.3.4/Name", "Name"),
-            ("fmnet:/1.2.3.4/Name Name Name", "Name Name Name"),
+            ("fmnet:/192.0.2.4/Name", "Name"),
+            ("fmnet:/192.0.2.4/Name Name Name", "Name Name Name"),
             ("filewin:/C:/dir/dir/dir/Name_Name", "Name_Name"),
             ("filemac:/Disk Name/dir/dir/dir/Name", "Name"),
         ]
@@ -822,7 +819,7 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
                 self.assertEqual(parse_ddr.path_target_name(value), target)
 
     def test_path_without_a_scheme_resolves_by_its_last_segment(self):
-        for value in ("Data", "dir/dir/Data.fmp12", "dir\\Data", "fmnet:/host/Data/"):
+        for value in ("Data", "dir/dir/Data.fmp12", "dir\\Data", "fmnet:/example/Data/"):
             with self.subTest(value=value):
                 self.assertEqual(parse_ddr.path_target_name(value).split(".")[0], "Data")
         ui = _StubFile("UI.fmp12", [{"name": "Alias", "paths": ["dir/Data"]}])
@@ -834,7 +831,7 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
         shapes = {
             '<FileReference id="1" name="A" pathList="file:Data"/>': ["file:Data"],
             '<FileReference id="1" name="A"><PathList><Path>file:Data</Path>'
-            '<Path>fmnet:/host/Data</Path></PathList></FileReference>': ["file:Data", "fmnet:/host/Data"],
+            '<Path>fmnet:/example/Data</Path></PathList></FileReference>': ["file:Data", "fmnet:/example/Data"],
             '<FileReference id="1" name="A"><UniversalPathList>file:Data</UniversalPathList>'
             '</FileReference>': ["file:Data"],
         }
@@ -865,9 +862,9 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
                          "Data.fmp12")
 
     def test_multi_entry_pathList_keeps_spaced_names_and_drive_letters(self):
-        value = "file:Name Name\nfmnet:/1.2.3.4/Name Name filewin:/C:/dir name/Name"
+        value = "file:Name Name\nfmnet:/192.0.2.4/Name Name filewin:/C:/dir name/Name"
         self.assertEqual(parse_ddr.split_path_list(value),
-                         ["file:Name Name", "fmnet:/1.2.3.4/Name Name", "filewin:/C:/dir name/Name"])
+                         ["file:Name Name", "fmnet:/192.0.2.4/Name Name", "filewin:/C:/dir name/Name"])
 
     def test_alias_resolves_through_its_path(self):
         ui = _StubFile("UI.fmp12", [{"name": "Backend", "paths": ["file:Data"]}])

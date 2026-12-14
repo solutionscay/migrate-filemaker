@@ -56,10 +56,10 @@ def parse_xml(path):
 def get_calculation(parent):
     """Extract calculation text from a parent element.
 
-    Verified against real DDR output (FileMaker 22, 36,051 <Calculation> elements):
+    Verified against real DDR output (FileMaker 22):
 
-    - <Calculation> holds the formula as DIRECT TEXT. It has no <Text> child --
-      0 of 36,051 did. Any code looking for Calculation/Text is dead code.
+    - <Calculation> holds the formula as DIRECT TEXT. It has no <Text> child.
+      Any code looking for Calculation/Text is dead code.
     - <DisplayCalculation> is a chunked *rendering* of the same formula:
         <Chunk type="NoRef">        operators/punctuation, payload in .text
         <Chunk type="FunctionRef">  function names,        payload in .text
@@ -68,7 +68,7 @@ def get_calculation(parent):
       So joining only .text silently deletes every field operand, leaving a
       syntactically plausible formula with its operands missing
       ("Get ( AccountName ) <>" instead of
-       "Get ( AccountName ) <> Case_Notes::log_created_account").
+       "Get ( AccountName ) <> Inventory_Notes::created_by_account").
 
     Prefer <Calculation>'s direct text; fall back to a chunk walker that
     resolves FieldRef children instead of dropping them.
@@ -204,9 +204,9 @@ def parse_script_steps(step_list):
         }
 
         # StepText is FileMaker's own fully-rendered form of the step, e.g.
-        #   Set Field [ INTAKES::is_Closed; 1 ]
+        #   Set Field [ Stocktakes::is_reviewed; 1 ]
         # The structured params below are an allow-list of ~10 child tags out of
-        # ~102 that actually occur, so 62% of steps otherwise emit no params at
+        # ~102 that actually occur, so most steps otherwise emit no params at
         # all -- losing dialog text, find queries, sort orders and return values.
         # Keep the faithful rendering alongside whatever we can structure.
         step_text = step.findtext("StepText")
@@ -295,8 +295,7 @@ def find_ddr_reports(path):
                     reports.append(full)
             except Exception as exc:
                 # NEVER swallow this silently. A single malformed byte used to
-                # drop an entire DDR file (and 90% of an office's scripts) with
-                # no warning and exit 0.
+                # drop an entire DDR file with no warning and exit 0.
                 print(f"  WARNING: could not parse {f}: {exc}", file=sys.stderr)
                 continue
 
@@ -729,7 +728,7 @@ class DDRFile:
                         portals.append({"table": portal_table, "fields": portal_fields})
 
                 # Conditional formatting — on any Object.
-                # Real shape (100% consistent in FileMaker 22 DDR output):
+                # Real shape (consistent in FileMaker 22 DDR output):
                 #   <ConditionalFormatting>
                 #     <Item id flags>
                 #       <Condition op="0"><Calculation>..</Calculation></Condition>
@@ -771,7 +770,7 @@ class DDRFile:
                         })
 
             # Buttons come in four flavours, not one. Handling only
-            # GroupButtonObj -- and only its DIRECT Step child -- missed 57% of
+            # GroupButtonObj -- and only its DIRECT Step child -- missed most
             # button actions: plain ButtonObj carries the majority of real
             # bindings, GroupButtonObj is often a container whose Step sits a
             # level deeper, and PopoverButtonObj/ButtonBarObj were ignored
@@ -1096,13 +1095,13 @@ class DDRFile:
                         rec["tables"] = tables
                     p["records"] = rec
 
-                # Real shape (verified, gold Schema — 236 grants):
+                # Real shape (verified against FileMaker 22 DDR output):
                 #   <LayoutList>
-                #     <Layout id="1" name="Intakes">      <- the NAME lives here
+                #     <Layout id="1" name="Stocktakes">      <- the NAME lives here
                 #       <LayoutAccess value="NoAccess"/>  <- access is a CHILD
                 #       <DataAccess   value="NoAccess"/>  <- and DataAccess is its SIBLING
                 # Reading LayoutList/LayoutAccess directly finds nothing: same wrapper trap
-                # as ConditionalFormatting's <Item>. It silently dropped all 236 grants.
+                # as ConditionalFormatting's <Item>. It silently dropped every grant.
                 layouts = ps.find("Layouts")
                 if layouts is not None:
                     lay = {
@@ -1120,9 +1119,9 @@ class DDRFile:
                         lay["items"] = items
                     p["layouts"] = lay
 
-                # Scripts / ValueLists carry only a coarse grant here. Measured across all
-                # 13 offices: Scripts is ExecutableOnly/Modifiable/NoAccess (199 sets) and
-                # ValueLists is Modifiable/ViewOnly/NoAccess (199 sets). NEITHER is ever
+                # Scripts / ValueLists carry only a coarse grant here. In the DDRs seen so
+                # far Scripts is ExecutableOnly/Modifiable/NoAccess and ValueLists is
+                # Modifiable/ViewOnly/NoAccess. NEITHER has been
                 # "Custom", so no per-item list is ever emitted and its shape is unobserved.
                 # Deliberately not guessing at one -- encoding an unverified shape is the
                 # exact mistake that produced every defect this parser was audited for.
