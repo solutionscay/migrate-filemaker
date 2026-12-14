@@ -9,6 +9,10 @@ One identity per index row of the chosen kinds. source_id is the row's path (it 
 file, kind and id, and stays unique where the DDR gives an item no id); source_hash is the
 row's sha256. Each entry names the CSV it must be written to (output_file), one CSV per
 batch of objects in the same file, kind and folder.
+
+The catalog stores "objects" relative to the catalog's own folder (format 3), so a catalog
+verifies from any working folder and in any clone. Snapshot upgrades a format 2 catalog in
+place when only its version or its objects path differs.
 """
 
 from __future__ import annotations
@@ -17,6 +21,7 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 import re
 import sys
 import unicodedata
@@ -25,7 +30,10 @@ from pathlib import Path
 from typing import Any, Iterable
 
 
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
+SUPPORTED_VERSIONS = (2, 3)
+# Keys that hold where a catalog is and how it was written, not what it lists.
+LOCATION_KEYS = ("format_version", "objects")
 BATCH_SIZE = 50
 BATCH_LINES = 6000
 INDEX_COLUMNS = ("file", "kind", "id", "name", "folder", "path", "sha256", "lines")
@@ -97,6 +105,35 @@ def build_entries(
     return entries
 
 
+def objects_reference(objects: Path, catalog: Path) -> str:
+    """The objects folder as a POSIX path relative to the catalog's folder."""
+    try:
+        return Path(os.path.relpath(objects.resolve(), catalog.resolve().parent)).as_posix()
+    except ValueError as error:  # another drive on Windows: no relative path exists
+        raise ValueError(f"objects and catalog must be on one drive: {error}") from None
+
+
+def objects_folder(catalog: dict[str, Any], catalog_path: Path) -> Path:
+    """Where a catalog's objects are. Format 3 is relative to the catalog's folder; format 2
+    holds an absolute path or one relative to the working folder, as it was written."""
+    version = catalog.get("format_version")
+    if version == 3:
+        return catalog_path.resolve().parent / catalog["objects"]
+    if version == 2:
+        return Path(catalog["objects"])
+    raise ValueError(
+        f"unsupported catalog format {version!r} (this script reads {SUPPORTED_VERSIONS}); "
+        "run snapshot with --force"
+    )
+
+
+def content(catalog: dict[str, Any]) -> dict[str, Any]:
+    """What a catalog lists and how it batches, without where it is or its version."""
+    kept = {k: v for k, v in catalog.items() if k not in LOCATION_KEYS}
+    kept.setdefault("batch_lines", BATCH_LINES)  # early format 2 catalogs lack it; verify agrees
+    return kept
+
+
 def snapshot(args: argparse.Namespace) -> int:
     objects = args.objects.resolve()
     kinds = sorted(set(args.kind))
@@ -106,7 +143,7 @@ def snapshot(args: argparse.Namespace) -> int:
     entries = build_entries(objects, kinds, args.batch_size, batch_lines)
     payload = {
         "format_version": FORMAT_VERSION,
-        "objects": str(objects),
+        "objects": objects_reference(objects, args.output),
         "kinds": kinds,
         "batch_size": args.batch_size,
         "batch_lines": batch_lines,
@@ -115,12 +152,23 @@ def snapshot(args: argparse.Namespace) -> int:
     }
     if args.output.exists() and not args.force:
         old = json.loads(args.output.read_text(encoding="utf-8"))
-        if old != payload:
+        if old.get("format_version") not in SUPPORTED_VERSIONS:
+            raise ValueError(
+                f"unsupported catalog format {old.get('format_version')!r} in {args.output}; "
+                "run snapshot with --force"
+            )
+        if content(old) != content(payload):
             raise ValueError(
                 "objects changed since this catalog was made; move the old CSVs away, "
                 "run snapshot with --force, and classify again"
             )
-        print("catalog unchanged")
+        if old == payload:
+            print("catalog unchanged")
+            return 0
+        # Same entries and settings: only the version or the objects path differs (an
+        # older format, an absolute path, a moved clone). Rewrite it; the CSVs stay valid.
+        args.output.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        print(f"catalog entries unchanged; rewrote {args.output} as format {FORMAT_VERSION}")
         return 0
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
@@ -135,10 +183,9 @@ def csv_paths(root: Path) -> Iterable[Path]:
 
 def verify(args: argparse.Namespace) -> int:
     catalog = json.loads(args.catalog.read_text(encoding="utf-8"))
-    if catalog.get("format_version") != FORMAT_VERSION:
-        raise ValueError("unsupported catalog format; run snapshot again")
+    objects = objects_folder(catalog, args.catalog)
     entries = catalog.get("entries", [])
-    current = build_entries(Path(catalog["objects"]), catalog["kinds"], catalog["batch_size"],
+    current = build_entries(objects, catalog["kinds"], catalog["batch_size"],
                             catalog.get("batch_lines", BATCH_LINES))
     if current != entries:
         raise ValueError(
@@ -199,7 +246,9 @@ def assign(args: argparse.Namespace) -> int:
     for path in args.catalog:
         catalog = json.loads(path.read_text(encoding="utf-8"))
         for entry in catalog["entries"]:
-            batches.setdefault((str(path), entry["output_file"]), []).append(entry)
+            # The path as the caller gave it: run assign from the migration root with
+            # root-relative --catalog paths, so the TSV holds no machine path.
+            batches.setdefault((path.as_posix(), entry["output_file"]), []).append(entry)
     loads = [0] * args.agents
     shares: list[list[tuple[str, str]]] = [[] for _ in range(args.agents)]
     for key in sorted(batches, key=lambda k: -sum(e["lines"] for e in batches[k])):

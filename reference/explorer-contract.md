@@ -20,7 +20,7 @@ python3 "$SKILL_DIR/scripts/catalog_contract.py" snapshot \
   --objects "$OBJECTS" --kind scripts --output "$CATALOG"
 ```
 
-Repeat `--kind` for an explorer that covers several kinds. A kind the solution does not have is noted and skipped. The catalog is a JSON object: `objects` (the objects folder path), `kinds`, `batch_size`, `batch_lines`, `count`, and `entries`, one entry per index row:
+Repeat `--kind` for an explorer that covers several kinds. A kind the solution does not have is noted and skipped. The catalog is a JSON object: `format_version` (3), `objects` (the objects folder, relative to the catalog's own folder, for example `../../objects`), `kinds`, `batch_size`, `batch_lines`, `count`, and `entries`, one entry per index row:
 
 - `source_id`: the object file path relative to `objects/` (`<file>/<kind>/<id>-<name>.txt`).
 - `source_hash`: the row's `sha256`.
@@ -30,6 +30,8 @@ Repeat `--kind` for an explorer that covers several kinds. A kind the solution d
 A batch is the unit of parallel work. Give each agent whole batches. Two agents never write the same CSV.
 
 If `snapshot` says the objects changed, move the old CSVs away, run it again with `--force`, and classify again. Do not carry rows forward.
+
+A format 2 catalog holds an absolute `objects` path, or one relative to the folder it was made in. `verify` still reads it that way. Run `snapshot` again without `--force`: when the entries and settings are the same, it rewrites the catalog as format 3 and the CSVs stay valid. It does the same for a catalog whose `objects` path is spelled another way or points to where a clone used to be.
 
 ## CSV rows
 

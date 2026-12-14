@@ -4,6 +4,7 @@ import csv
 import importlib.util
 import io
 import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -145,6 +146,200 @@ class CatalogContractTests(unittest.TestCase):
             _, catalog = self.snapshot(root, ["scripts"], rows=changed, force=True)
             self.assertEqual(catalog["count"], 1)
 
+
+
+@contextlib.contextmanager
+def working_folder(path):
+    old = os.getcwd()
+    os.chdir(path)
+    try:
+        yield
+    finally:
+        os.chdir(old)
+
+
+class PortableCatalogTests(unittest.TestCase):
+    """Format 3: "objects" is relative to the catalog's folder, so a catalog holds no
+    machine path and verifies from any working folder and in any clone."""
+
+    ROWS = CatalogContractTests.ROWS
+
+    def make_root(self, directory):
+        root = Path(directory) / "repo"
+        (root / "migration").mkdir(parents=True)
+        CatalogContractTests.write_index(None, root / "migration" / "objects", self.ROWS)
+        return root
+
+    def run_cmd(self, fn, **kwargs):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            fn(argparse.Namespace(**kwargs))
+        return out.getvalue()
+
+    def snapshot(self, objects, output, force=False):
+        return self.run_cmd(catalog_contract.snapshot, objects=objects, kind=["scripts"],
+                            output=output, force=force, batch_size=50)
+
+    def verify(self, catalog, csv_root, assignment=None):
+        return self.run_cmd(catalog_contract.verify, catalog=catalog, csv_root=csv_root,
+                            assignment=assignment)
+
+    def catalog_and_csvs(self, root):
+        catalog = root / "migration" / "explorers" / "scripts" / "catalog.json"
+        self.snapshot(root / "migration" / "objects", catalog)
+        data = json.loads(catalog.read_text(encoding="utf-8"))
+        csv_root = CatalogContractTests.write_csvs(None, catalog.parent, data["entries"])
+        return catalog, csv_root, data
+
+    def test_objects_is_relative_to_the_catalog_and_format_3(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            catalog, csv_root, data = self.catalog_and_csvs(root)
+            self.assertEqual(catalog_contract.FORMAT_VERSION, 3)
+            self.assertEqual((data["format_version"], data["objects"]), (3, "../../objects"))
+            self.assertNotIn(directory, catalog.read_text(encoding="utf-8"))
+            self.assertIn("exactly once", self.verify(catalog, csv_root))
+
+    def test_relative_arguments_from_the_root_give_the_same_catalog(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            catalog, _, _ = self.catalog_and_csvs(root)
+            before = catalog.read_bytes()
+            with working_folder(root):
+                out = self.snapshot(Path("migration/objects"),
+                                    Path("migration/explorers/scripts/catalog.json"))
+            self.assertIn("catalog unchanged", out)
+            self.assertEqual(catalog.read_bytes(), before)
+
+    def test_verify_from_another_working_folder(self):
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as elsewhere:
+            root = self.make_root(directory)
+            catalog, csv_root, _ = self.catalog_and_csvs(root)
+            with working_folder(elsewhere):
+                self.assertIn("exactly once", self.verify(catalog, csv_root))
+            with working_folder(root / "migration"):
+                self.assertIn("exactly once", self.verify(
+                    Path("explorers/scripts/catalog.json"), Path("explorers/scripts/csv")))
+
+    def test_moved_clone_verifies_and_snapshot_keeps_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            self.catalog_and_csvs(root)
+            moved = Path(directory) / "clone" / "repo"
+            shutil.copytree(root, moved)
+            shutil.rmtree(root)
+            catalog = moved / "migration" / "explorers" / "scripts" / "catalog.json"
+            self.assertIn("exactly once", self.verify(catalog, catalog.parent / "csv"))
+            self.assertIn("catalog unchanged", self.snapshot(moved / "migration" / "objects", catalog))
+
+    def legacy(self, catalog, objects_value):
+        data = json.loads(catalog.read_text(encoding="utf-8"))
+        data.update(format_version=2, objects=objects_value)
+        catalog.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+    def assert_upgraded(self, catalog, csv_root, csv_before):
+        data = json.loads(catalog.read_text(encoding="utf-8"))
+        self.assertEqual((data["format_version"], data["objects"]), (3, "../../objects"))
+        self.assertEqual(self.csv_bytes(csv_root), csv_before)
+        self.assertIn("exactly once", self.verify(catalog, csv_root))
+
+    def csv_bytes(self, csv_root):
+        return {p.relative_to(csv_root).as_posix(): p.read_bytes() for p in csv_root.rglob("*.csv")}
+
+    def test_format_2_absolute_catalog_verifies_and_upgrades_without_force(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            catalog, csv_root, _ = self.catalog_and_csvs(root)
+            self.legacy(catalog, str((root / "migration" / "objects").resolve()))
+            self.assertIn("exactly once", self.verify(catalog, csv_root))
+            csv_before = self.csv_bytes(csv_root)
+            out = self.snapshot(root / "migration" / "objects", catalog)
+            self.assertIn("rewrote", out)
+            self.assert_upgraded(catalog, csv_root, csv_before)
+
+    def test_format_2_root_relative_catalog_verifies_and_upgrades_from_the_root(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            catalog, csv_root, _ = self.catalog_and_csvs(root)
+            self.legacy(catalog, "migration/objects")
+            csv_before = self.csv_bytes(csv_root)
+            with working_folder(root):
+                rel_catalog = Path("migration/explorers/scripts/catalog.json")
+                self.assertIn("exactly once", self.verify(rel_catalog, Path("migration/explorers/scripts/csv")))
+                self.snapshot(Path("migration/objects"), rel_catalog)
+            self.assert_upgraded(catalog, csv_root, csv_before)
+
+    def test_format_2_without_batch_lines_upgrades(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            catalog, csv_root, _ = self.catalog_and_csvs(root)
+            data = json.loads(catalog.read_text(encoding="utf-8"))
+            del data["batch_lines"]
+            data.update(format_version=2, objects=str(root / "migration" / "objects"))
+            catalog.write_text(json.dumps(data), encoding="utf-8")
+            csv_before = self.csv_bytes(csv_root)
+            self.snapshot(root / "migration" / "objects", catalog)
+            self.assert_upgraded(catalog, csv_root, csv_before)
+
+    def test_equivalent_spelling_is_rewritten_and_then_idempotent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            catalog, csv_root, _ = self.catalog_and_csvs(root)
+            data = json.loads(catalog.read_text(encoding="utf-8"))
+            data["objects"] = "./../scripts/../../objects/"
+            catalog.write_text(json.dumps(data), encoding="utf-8")
+            self.assertIn("exactly once", self.verify(catalog, csv_root))
+            self.assertIn("rewrote", self.snapshot(root / "migration" / "objects", catalog))
+            canonical = catalog.read_bytes()
+            self.assertIn("catalog unchanged", self.snapshot(root / "migration" / "objects", catalog))
+            self.assertEqual(catalog.read_bytes(), canonical)
+            self.assert_upgraded(catalog, csv_root, self.csv_bytes(csv_root))
+
+    def test_changed_entries_or_settings_still_need_force(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            catalog, _, _ = self.catalog_and_csvs(root)
+            self.legacy(catalog, str(root / "migration" / "objects"))
+            objects = root / "migration" / "objects"
+            with self.assertRaisesRegex(ValueError, "objects changed"):
+                self.run_cmd(catalog_contract.snapshot, objects=objects, kind=["scripts"],
+                             output=catalog, force=False, batch_size=2)
+            CatalogContractTests.write_index(None, objects, self.ROWS[:2])
+            with self.assertRaisesRegex(ValueError, "objects changed"):
+                self.snapshot(objects, catalog)
+            self.assertEqual(json.loads(catalog.read_text(encoding="utf-8"))["format_version"], 2)
+
+    def test_unsupported_version_is_named(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            catalog, csv_root, _ = self.catalog_and_csvs(root)
+            data = json.loads(catalog.read_text(encoding="utf-8"))
+            data["format_version"] = 1
+            catalog.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unsupported catalog format 1"):
+                self.verify(catalog, csv_root)
+            with self.assertRaisesRegex(ValueError, "unsupported catalog format 1"):
+                self.snapshot(root / "migration" / "objects", catalog)
+
+    def test_assign_from_the_root_stores_a_root_relative_catalog(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            self.catalog_and_csvs(root)
+            with working_folder(root):
+                rel_catalog = Path("migration/explorers/scripts/catalog.json")
+                self.run_cmd(catalog_contract.assign, catalog=[rel_catalog], agents=2,
+                             output=Path("migration/explorers/assignments"))
+                tsvs = sorted(Path("migration/explorers/assignments").glob("agent-*.tsv"))
+                for tsv in tsvs:
+                    with tsv.open(newline="", encoding="utf-8") as handle:
+                        rows = list(csv.DictReader(handle, delimiter="\t"))
+                    self.assertTrue(rows)
+                    self.assertEqual({r["catalog"] for r in rows}, {rel_catalog.as_posix()})
+                    for name in {r["catalog"] for r in rows}:  # the verify loop of the contract
+                        self.assertIn("exactly once", self.verify(
+                            Path(name), Path("migration/explorers/scripts/csv"), assignment=tsv))
+            self.assertNotIn(directory, "".join(t.read_text(encoding="utf-8") for t in
+                                                (root / "migration/explorers/assignments").glob("*.tsv")))
 
 class GuidanceRegressionTests(unittest.TestCase):
     def read_scope(self):
