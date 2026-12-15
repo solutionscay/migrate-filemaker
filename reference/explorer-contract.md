@@ -35,6 +35,19 @@ A batch is the unit of parallel work. Give each agent whole batches. Two agents 
 
 If `snapshot` says the objects changed, move the old CSVs away, run it again with `--force`, and classify again. Do not carry rows forward.
 
+### Objects from an older explode_ddr.py
+
+A script object file now marks the further lines of a step text with `| `, and its header says so (`# step text: ...`). A script object without that header line comes from an older `explode_ddr.py`: a text line there can look the same as a record, so a call can be read wrongly. `prefill.py` warns about such objects, and gives no call where it cannot tell the two apart. To move an existing migration to the new format:
+
+1. Move the old `objects/` folder away and explode the same DDR again into `$OUT_DIR/objects`. `explode_ddr.py` does not write into a folder that holds files.
+2. Run the `snapshot` command of every explorer again, without `--force`. Where the objects are the same it reports `unchanged`, and the CSVs stay valid. Where it says the objects changed, move the old CSVs away, run it again with `--force`, and classify again, as above.
+3. Run `assign` and `prefill.py` again (SKILL.md, Step 3). Both need `--force`, or a new output name.
+
+These hashes change:
+
+- `scripts`: every object, because every header has the new line. The script explorer is always classified again.
+- Every other kind: only an object with a reference through a data source whose path list holds a path and then a variable (`file:Back $$BackPath`), when that file is in the DDR set. It had `ref=external` and now names the target. These are usually `table-occurrences` and `relationships`; a `layouts`, `tables`, `value-lists` or `custom-menus` object can also hold such a reference. Without such a data source, no other kind changes.
+
 A format 2 catalog holds an absolute `objects` path, or one relative to the folder it was made in. `verify` still reads it that way. Run `snapshot` again without `--force`: when the entries and settings are the same, it rewrites the catalog as format 3 and the CSVs stay valid. It does the same for a catalog whose `objects` path is spelled another way or points to where a clone used to be.
 
 ## CSV rows
