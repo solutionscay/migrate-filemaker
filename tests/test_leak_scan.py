@@ -119,6 +119,16 @@ class ContentTest(ScanTestCase):
         self.assertIn("<redacted>: local-name (file name)", out)
         self.assert_not_echoed(out, err)
 
+    def test_home_folder_that_spans_path_parts_is_redacted(self):
+        folder = self.dir / "backup" / "Users" / PERSON
+        folder.mkdir(parents=True)
+        (folder / "a.txt").write_text(EMAIL + "\n", encoding="utf-8")
+        code, out, err = run_scan("--tree", self.dir, "--no-local")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("backup<redacted>/a.txt: home-path (file name)", out)
+        self.assertIn("backup<redacted>/a.txt:1: email", out)
+        self.assert_not_echoed(out, err)
+
     def test_binary_file_is_checked_as_bytes(self):
         (self.dir / "shot.png").write_bytes(b"\x89PNG\0\0tEXt\0" + HOME.encode() + b"\0")
         (self.dir / "clean.png").write_bytes(b"\x89PNG\0\0IDAT\0\1\2")

@@ -113,9 +113,14 @@ class Scanner:
         return found
 
     def shown(self, path: str) -> str:
-        """The path with every part that carries a finding replaced by <redacted>."""
-        return "/".join("<redacted>" if self.name_categories(part) else part
-                        for part in path.split("/"))
+        """The path with every part that carries a finding replaced by <redacted>, and then
+        every finding that spans parts, such as a home folder in a copied folder tree."""
+        shown = "/".join("<redacted>" if self.name_categories(part) else part
+                         for part in path.split("/"))
+        for patterns in PATTERNS.values():
+            for pattern in patterns:
+                shown = pattern.sub("<redacted>", shown)
+        return shown
 
 
 def decode(data: bytes) -> tuple[str, bool]:
