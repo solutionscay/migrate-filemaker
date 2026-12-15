@@ -26,6 +26,19 @@ Every source identity (an object file, or a field or layout rule inside it) must
 
 Split this table by domain when it runs past a few dozen rows. An auto-enter calculation that sets a status or other domain value on every change is a rule; list it here, not only under calculations.
 
+For a rule that deletes records (a script step, button, portal or menu), name the child records the delete also removes:
+
+- Find them in the relationship rows (`explorers/graph/csv/relationships/`). The side in `cascade_delete` is the child: its records are deleted when a matching record on the other side is deleted.
+- Check every occurrence of the parent's base table, not only the one the script uses.
+- Follow the chain: a deleted child deletes its own children.
+- `Truncate Table` does not delete related records, even when the relationship is set to. Say which children it leaves.
+
+Before a rule cites a script step, check what the step works with:
+
+- For each variable, find where it is set. A `$` variable is set only in the same script: by a `Set Variable` step, by another step that stores its result in it, or inside a calculation (`Let`, a custom function). A value from the caller arrives through `Get ( ScriptParameter )` or a `$$` variable, which any script or calculation in the same file can set.
+- When nothing sets the variable, it is empty. Write what the step does with an empty value, and add an open question.
+- A wrapper script's rule comes from the scripts it calls, in order, with the parameters it passes. When a rule cites a called script, read its callers too: a wrapper can do work before or after it that changes the rule.
+
 ## Target ownership
 
 | Rule/operation | Server-domain/query/job/adapter/client | Interface | Transaction/concurrency | Authorization | Audit | Semantic tests |
@@ -83,4 +96,5 @@ Never translate `Replace Field Contents` to an unqualified update. `Insert from 
 - [ ] `catalog_contract.py verify` passes for every explorer.
 - [ ] Every logic-bearing catalog row has a disposition.
 - [ ] Every tier1 rule cites its object file and step number or field id.
+- [ ] Every rule that deletes records names the child records removed through `cascade_delete`, or says there are none.
 - [ ] Every tier1 rule names its semantic tests (found-set, null/empty, boundary, unauthorized, error, retry, as they apply). Building the fixtures belongs to the implementation, not to this plan.

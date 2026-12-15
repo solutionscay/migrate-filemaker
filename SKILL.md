@@ -113,6 +113,8 @@ Write each artifact from its template, citing object files as evidence. Cite an 
 
 Write them in this order. Each one builds on the ones above it. `07` owns the business rules and `08` owns the authorization policies; the other artifacts cite their rule and policy ids and do not restate them. Where a decision rests on a discovery answer, cite its `D-` id.
 
+Carry the cascade deletes into the rules: a rule in `07` for any delete of a parent whose relationship has `cascade_delete` names the child records it deletes. The template says how to find them.
+
 Some links point forward: `07` names the policy that guards each operation, and `04` and `05` make stack choices that `02` confirms. Write each artifact with the ids it can know, then make one reconcile pass after `03`: fill forward ids, and make every cited id, table and column exist in the artifact that owns it.
 
 Shared conventions, so artifacts written by different agents line up:
@@ -130,6 +132,7 @@ For FileMaker behavior, see [reference/filemaker-concepts.md](reference/filemake
 Before you call the plan done, check that it rests on what the objects say, not on what the catalogs guessed.
 
 - Re-read the object file behind each tier1 rule in `07_business_logic.md`. Fix the plan where the rule is wrong, keep the rule's id, and mark the fix. Use a reader who did not write `07`: an author who has read every tier1 object still gets rules wrong, and a second reader catches them.
+- In that re-read, find where each variable the rule cites is set, and read the scripts a wrapper calls with the parameters it passes. In an earlier run, unset variables and wrapper scripts were the most common causes of wrong rules.
 - List what the plan still does not understand: unanswered questions, `unresolved` targets, and rows of `objects/unresolved.tsv`. Name the part of the plan each gap affects.
 
 Write the result to `09_audit.md`. The operator decides which gaps matter. A gap the operator accepts stays listed and does not block the plan.

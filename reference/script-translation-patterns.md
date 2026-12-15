@@ -22,10 +22,12 @@ Read each numbered step and the option lines under it (called script ids, find r
 | `New Record/Request` | Create operation or a new find request | Mode determines whether this creates data or adds query criteria. |
 | `Delete Record/Request` | Authorized delete | Current record, related-delete behavior, confirmation, audit, and ownership. |
 | `Delete All Records` | Explicit administrative bulk delete | Prove table/found-set semantics and require narrow authorization, audit, dry-run/count, and recovery. Never infer `TRUNCATE`. |
+| `Truncate Table` | Explicit administrative whole-table delete | It deletes every record in the base table and ignores the found set. It does not delete related records, even when the relationship is set to; list the children it leaves. It needs the Full Access privilege set, and it stops with an error when it cannot lock every record. |
 | `Commit Records/Requests` | Transaction/save boundary | Include validations, triggers, conflict handling, and `Get(LastError)` behavior. |
 | `Revert Record/Request` | Rollback/discard | Determine whether it reverts only the current record/request and what prior commits remain. |
 | `Duplicate Record/Request` | Copy operation | Identify copied/auto-entered/related values and authorization. |
 | `Replace Field Contents` | Scoped bulk update | It operates on the current found set. Reconstruct an explicit target predicate or list of record keys. Refuse translation when scope cannot be proven; never emit an unqualified `UPDATE`. |
+| `Set Next Serial Value` | Sequence/identity reset | It changes the next value of an auto-enter serial field, not the value in any record. Reconstruct how the value is calculated, and prevent duplicate keys. |
 
 ## Find and record context
 
