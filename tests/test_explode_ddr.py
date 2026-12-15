@@ -496,10 +496,13 @@ class DataSourceVariableTest(unittest.TestCase):
             ("file:Back $$Old", ["Back", "Back $$Old"], "in=Back_Old.fmp12"),
             ("file:Absent $$BackPath", ["$$BackPath"], "ref=external"),
             ("file:Back $$BackPath", ["Back", "$$BackPath"], "in=Back.fmp12"),
+            ("file:Back&#10;$$Old", ["Back", "Back $$Old"], "in=Back.fmp12"),
+            ("file:$Archive Copy.fmp12", ["$Archive Copy"], "in=Archive_Copy.fmp12"),
+            ("$$BackPath file:Back", ["$$BackPath", "Back"], "in=Back.fmp12"),
         ):
             with self.subTest(paths=paths, files=files), tempfile.TemporaryDirectory() as tmp:
                 self.assertIn('pathList="file:Back $$BackPath"', front)
-                ddr = [write_ddr(tmp, front.replace("file:Back $$BackPath", paths), "Front.xml")]
+                ddr = [write_ddr(tmp, front.replace('"file:Back $$BackPath"', f'"{paths}"'), "Front.xml")]
                 ddr += [write_ddr(tmp, back.replace('name="Back.fmp12"', f'name="{name}.fmp12"'), f"{n}.xml")
                         for n, name in enumerate(files)]
                 explode(ddr, os.path.join(tmp, "objects"))

@@ -839,6 +839,14 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
             with self.subTest(xml=xml):
                 self.assertEqual(parse_ddr.reference_paths(ET.fromstring(xml)), paths)
 
+    def test_separate_path_elements_are_never_one_name(self):
+        import xml.etree.ElementTree as ET
+        fr = ET.fromstring('<FileReference id="1" name="A"><PathList><Path>file:Back</Path>'
+                           '<Path>$$Old</Path></PathList></FileReference>')
+        ui = _StubFile("UI.fmp12", [{"name": "X", "paths": parse_ddr.reference_paths(fr)}])
+        m = parse_ddr.DDRMerger([ui, _StubFile("Back.fmp12"), _StubFile("Back $$Old.fmp12")])
+        self.assertEqual(m._resolve_external_ref("UI.fmp12", "X"), "Back.fmp12")
+
     def test_link_attribute_is_kept_on_the_data_source(self):
         import xml.etree.ElementTree as ET
         ddr = parse_ddr.DDRFile.__new__(parse_ddr.DDRFile)
@@ -889,16 +897,21 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
             ("$$BackPath", ["$$BackPath"], None),
             ("file:$$BackPath", ["$$BackPath"], None),
             ("file:$5 List", ["$5 List"], "$5 List"),  # no variable: a name cannot start with a digit
+            ("file:$Archive Copy.fmp12", ["$Archive Copy"], "$Archive Copy"),
+            ("file:$Archive.fmp12", ["$Archive"], "$Archive"),
             ("$$BackPath file:Back", ["$$BackPath", "Back"], "Back"),
             # The whole text is the name of a file of the set.
             ("file:Back $Archive.fmp12", ["Back", "Back $Archive"], "Back $Archive"),
             ("file:Back $Archive.fmp12", ["Back"], None),
             ("file:Back $$Old", ["Back", "Back $$Old"], "Back $$Old"),
-            ("file:Back $$A $$B", ["Back", "Back $$A"], "Back $$A"),
-            ("file:Back $$A $$B", ["Back", "Back $$A", "Back $$A $$B"], "Back $$A $$B"),
+            ("file:Back $$A $$B", ["Back", "Back $$A $$B"], "Back $$A $$B"),
+            ("file:Back $$A $$B", ["Back", "$$A", "$$B"], "Back"),
+            # A line break ends an entry: the two lines are never one name.
+            ("file:Back\n$$Old", ["Back", "Back $$Old"], "Back"),
+            ("file:Back\n$$Old", ["Back $$Old"], None),
         ):
             with self.subTest(value=value, files=files):
-                ui = _StubFile("UI.fmp12", [{"name": "X", "paths": parse_ddr.split_path_list(value)}])
+                ui = _StubFile("UI.fmp12", [{"name": "X", "paths": parse_ddr.path_entries(value)}])
                 m = parse_ddr.DDRMerger([ui, *(_StubFile(f"{name}.fmp12") for name in files)])
                 self.assertEqual(m._resolve_external_ref("UI.fmp12", "X"), expected and f"{expected}.fmp12")
 

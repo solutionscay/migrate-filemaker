@@ -26,7 +26,6 @@ Usage:
 """
 
 import xml.etree.ElementTree as ET
-import itertools
 import json
 import os
 import re
@@ -1250,26 +1249,27 @@ class DDRFile:
         return sources
 
 
-# Each pathList entry starts with a scheme (file:, fmnet:, filemac:, filewin:...) or is only a
-# variable that holds the path ($$BackPath). In `file:Back $Archive.fmp12` the variable is not
-# the whole entry, so it is a part of the name.
+# Each pathList entry starts with a scheme: file:, fmnet:, filemac:, filewin:...
+_PATH_ENTRY_START = re.compile(r"[\r\n]+|\s+(?=[A-Za-z][A-Za-z0-9]*:)")
+# A variable that holds a path ($$BackPath), and the white space before those that end an entry.
 _VARIABLE = re.compile(r"\$\$?[^\W\d]\w*")
-_PATH_ENTRY_START = re.compile(
-    r"[\r\n]+|\s+(?=[A-Za-z][A-Za-z0-9]*:"
-    rf"|{_VARIABLE.pattern}(?:\s+{_VARIABLE.pattern})*(?:\s+[A-Za-z][A-Za-z0-9]*:|\s*(?:[\r\n]|\Z)))")
+_LAST_VARIABLES = re.compile(rf"\s+(?={_VARIABLE.pattern}(?:\s+{_VARIABLE.pattern})*\Z)")
 _PATH_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9]*:")
 
 
-def split_path_list(value):
+def path_entries(value):
     """Split a FileReference pathList into its entries, in FM's try order.
 
     Entries are split on line breaks, or on whitespace that is followed by a
-    scheme prefix or by a variable that is an entry of its own, so a file name
-    with a space in it stays whole.
+    scheme prefix, so a file name with a space in it stays whole. So does
+    `file:Back $$Old`: a path and a variable, or one name (see path_targets).
     """
-    if not value:
-        return []
-    return [p.strip() for p in _PATH_ENTRY_START.split(value.strip()) if p.strip()]
+    return [p.strip() for p in _PATH_ENTRY_START.split(value or "") if p.strip()]
+
+
+def split_path_list(value):
+    """path_entries(), with the variables that end an entry split from it."""
+    return [part for entry in path_entries(value) for part in _LAST_VARIABLES.split(entry)]
 
 
 def reference_paths(fr):
@@ -1281,13 +1281,13 @@ def reference_paths(fr):
       - <PathList><Path>file:Data</Path></PathList> children, shown by older
         docs and not seen in a real DDR; read in case some version emits it.
     """
-    paths = split_path_list(fr.get("pathList", ""))
+    paths = path_entries(fr.get("pathList", ""))
     path_list = fr.find("PathList")
     if path_list is not None:
         for p in path_list.findall("Path"):
             if p.text and p.text.strip():
                 paths.append(p.text.strip())
-    paths.extend(split_path_list(fr.findtext("UniversalPathList", "")))
+    paths.extend(path_entries(fr.findtext("UniversalPathList", "")))
     return paths
 
 
@@ -1299,19 +1299,14 @@ def path_target_name(path):
 
 
 def path_targets(paths):
-    """(path, file name) for each file that path entries can mean, in try order.
-
-    What a variable holds is not in the DDR, so it names no file. `file:Back $$Old`
-    can also be one path to a file of that whole name: it comes before `file:Back`.
-    """
-    for i, path in enumerate(paths or []):
-        if _VARIABLE.match(path_target_name(path)):
-            continue
-        whole = [path]
-        for variable in itertools.takewhile(_VARIABLE.fullmatch, paths[i + 1:]):
-            whole.insert(0, f"{whole[0]} {variable}")
-        for candidate in whole:
-            yield candidate, path_target_name(candidate)
+    """(entry, file name) for each file that an entry can mean, in try order: the whole
+    entry, then the part before its last variables. A variable alone names no file,
+    because the DDR does not say what it holds."""
+    for path in paths or []:
+        for part in dict.fromkeys((path, split_path_list(path)[0])):
+            name = path_target_name(part)
+            if not _VARIABLE.fullmatch(name):
+                yield path, name
 
 
 _FM_EXTENSIONS = (".fmp12", ".fp7", ".fp5", ".fp3", ".fmp")
