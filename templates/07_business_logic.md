@@ -33,6 +33,12 @@ For a rule that deletes records (a script step, button, portal or menu), name th
 - Follow the chain: a deleted child deletes its own children.
 - `Truncate Table` does not delete related records, even when the relationship is set to. Say which children it leaves.
 
+Before a rule cites a script step, check what the step works with:
+
+- For each variable, find where it is set. A `$` variable is set only in the same script: by a `Set Variable` step, by another step that stores its result in it, or inside a calculation (`Let`, a custom function). A value from the caller arrives through `Get ( ScriptParameter )` or a `$$` variable, which any script or calculation in the same file can set.
+- When nothing sets the variable, it is empty. Write what the step does with an empty value, and add an open question.
+- A wrapper script's rule comes from the scripts it calls, in order, with the parameters it passes. When a rule cites a called script, read its callers too: a wrapper can do work before or after it that changes the rule.
+
 ## Target ownership
 
 | Rule/operation | Server-domain/query/job/adapter/client | Interface | Transaction/concurrency | Authorization | Audit | Semantic tests |

@@ -122,6 +122,7 @@ For FileMaker behavior, see [reference/filemaker-concepts.md](reference/filemake
 Before you call the plan done, check that it rests on what the objects say, not on what the catalogs guessed.
 
 - Re-read the object file behind each tier1 rule in `07_business_logic.md`. Fix the plan where the rule is wrong, keep the rule's id, and mark the fix. Use a reader who did not write `07`: an author who has read every tier1 object still gets rules wrong, and a second reader catches them.
+- In that re-read, find where each variable the rule cites is set, and read the scripts a wrapper calls with the parameters it passes. In an earlier run, unset variables and wrapper scripts were the most common causes of wrong rules.
 - List what the plan still does not understand: unanswered questions, `unresolved` targets, and rows of `objects/unresolved.tsv`. Name the part of the plan each gap affects.
 
 Write the result to `09_audit.md`. The operator decides which gaps matter. A gap the operator accepts stays listed and does not block the plan.
