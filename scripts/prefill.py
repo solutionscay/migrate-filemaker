@@ -95,26 +95,37 @@ def text_lines(lines):
     rest of a text that runs over several lines has the indent of the records under the step,
     so only the brackets tell: the text is `<name> [ ... ]`, and some steps add `[ ... ]` lines.
 
-    The end is the `]` that balances the text; one in a string or comment does not count. A
-    text whose last `]` is inside a // comment has no such end."""
-    if "[" not in lines[0] and not "".join(lines[1:2]).startswith("[ "):
-        return 1
+    The end is the `]` that balances the text, with no `[` on the next line. One in a string or
+    comment does not count. A `]` that closes nothing, anywhere in the step, makes every other
+    one doubtful, so there is no end."""
     text, depth = "\n".join(lines), 0
+    end = None if re.match(r"[^\n]*(\n\s*)?\[", text) else 1  # a step with only a name
     for m in STEP_TOKEN.finditer(text):
-        after = text[m.end():m.end() + 3]
         if m.group() == "[":
             depth += 1
         elif m.group() == "]":
+            if not depth:
+                return None
             depth -= 1
-            if not depth and after[:1] in ("", "\n") and after != "\n[ ":
-                return text.count("\n", 0, m.end()) + 1
-    return None
+            if not depth and not end and re.compile(r"\n(?!\s*\[)|\Z").match(text, m.end()):
+                end = text.count("\n", 0, m.end()) + 1
+    return end
+
+
+def names_calls(text, calls):
+    """Whether a step text names the script of each call, once for each call: “name”, or
+    <unknown> when the reference has no name. A line of the text that itself looks like a
+    record does not count."""
+    text = "\n".join(line for line in text if not SCRIPT.fullmatch(line.strip()))
+    names = [f"“{call['name']}”" if call["name"] else "<unknown>" for call in calls]
+    return all(text.count(name) >= names.count(name) for name in names)
 
 
 def script_steps(lines):
     """[{n, on, name, text, options, clear}] for the body of a script object file. `text` is the
     whole step text and `options` are the lines under it. When `clear` is False the two cannot
-    be told apart: every line is in `text`, so none is read as a record."""
+    be told apart: every line is in `text`, so none is read as a record. FileMaker's step text
+    names each script the step calls, so a record the text does not name is not clear either."""
     steps = []
     for line in lines:
         m = STEP.fullmatch(line)
@@ -124,12 +135,14 @@ def script_steps(lines):
             steps[-1]["lines"].append(line[8:])
     for step in steps:
         held = step.pop("lines")
+        step["name"] = re.split(r" ?\[", held[0], maxsplit=1)[0].strip()
         # A comment step has no records, and its text has no brackets to count.
         count = None if held[0].startswith("#") else text_lines(held)
+        if count and not names_calls(held[:count], step_calls(step, held[count:])):
+            count = None
         step["clear"] = count is not None
         step["text"] = "\n".join(held[:count])
         step["options"] = held[count:] if count else []
-        step["name"] = re.split(r" ?\[", held[0], maxsplit=1)[0].strip()
     return steps
 
 

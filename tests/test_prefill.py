@@ -129,7 +129,7 @@ class PrefillTests(unittest.TestCase):
         self.assertEqual(self.dead("If [ 1 ]", "Exit Script [  ]", "//End If", "Beep"), [3])
 
     def test_names_with_quotes_and_both_scripts_of_a_callback_step(self):
-        lines = ["   1    Perform Script on Server with Callback [ … ]",
+        lines = ['   1    Perform Script on Server with Callback [ “Say "hi" in=x now”; Callback: <unknown> ]',
                  '        Script id=7 name="Say "hi" in=x now" in=Back.fmp12',
                  "        Script id=8 ref=external"]
         step = prefill.script_steps(lines)[0]
@@ -223,6 +223,37 @@ class PrefillVariantTests(unittest.TestCase):
                 self.assertEqual("Front.fmp12/scripts/2 (step 1)" in entry["calls"], balanced)
                 self.assertEqual(unclear not in entry["check"], balanced)
                 self.assertNotIn("scripts/5", entry["calls"])
+                self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
+
+    def test_a_group_on_the_next_line_belongs_to_the_step_text(self):
+        for indent in ("", "  ", "\t", "\n "):
+            with self.subTest(indent=indent):
+                self.setUp()
+                self.steps(1)[0].find("StepText").text = (
+                    "Perform Script [ “Shared Name”; Parameter: 1 // interior comment ]\n + 2 ]\n"
+                    f'{indent}[ "first line\nScript id=5 name=Orphan\nlast line" ]')
+                scripts = self.build()["scripts"]
+                self.assertIn("Front.fmp12/scripts/2 (step 1)", scripts["Front.fmp12/scripts/1"]["calls"])
+                self.assertNotIn("scripts/5", scripts["Front.fmp12/scripts/1"]["calls"])
+                self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
+
+    def test_a_bracket_that_closes_nothing_makes_the_end_unclear(self):
+        cut = '& "first line\nScript id=5 name=Orphan\ntruncated'
+        for text in (f"Perform Script ] [ “Shared Name”; Parameter: $values[1]\n{cut}",
+                     f"Perform Script [ “Shared Name”; Parameter: $a ]\n{cut}",
+                     'Perform Script [ “Shared Name”; Parameter: $a ]\nScript id=5 name="',
+                     'Perform Script [ “Shared Name”; Parameter: $a ]\nScript id=5 name="Shared Name"',
+                     "Perform Script [ “Shared Name”; Parameter: $a ]\nScript id=5 ref=external",
+                     'Perform Script [ “Shared Name”; Parameter: $a ]\n'
+                     '& "first line\nScript id=5 name="Shared Name"\n" ]'):
+            with self.subTest(text=text):
+                self.setUp()
+                self.steps(1)[0].find("StepText").text = text
+                scripts = self.build()["scripts"]
+                entry = scripts["Front.fmp12/scripts/1"]
+                self.assertNotIn("(step 1)", entry["calls"])
+                self.assertIn("step 1: the end of the step text is not clear; read the step for calls",
+                              entry["check"])
                 self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
 
     def test_a_balanced_callback_text_with_a_comment_keeps_both_calls(self):
