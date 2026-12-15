@@ -1141,5 +1141,87 @@ class TopologyFilepathTest(unittest.TestCase):
         self.assertEqual((ddr.filepath, ddr.filename), (FIXTURE, "mini_ddr.xml"))
 
 
+class SpecRedactionTest(unittest.TestCase):
+    """The specs can be committed: a home folder name in a path becomes <user> in every
+    emitted file, and the references resolve as they do without redaction."""
+
+    # Planted names, joined at run time so that this source names no home path.
+    PERSON = "".join(["plant", "ed", "person"])
+    SPACED = PERSON + " " + "".join(["sur", "name"])
+
+    @classmethod
+    def setUpClass(cls):
+        mac = "filemac:/" + "/".join(["Macintosh HD", "Users", cls.PERSON, "Documents", "Backend"])
+        win = "filewin:/" + "/".join(["C:", "Users", cls.SPACED, "Docs", "Backend"])
+        local = "\\".join(["C:", "Users", cls.SPACED, "out.csv"])
+        linux = "/" + "/".join(["home", cls.PERSON, "out.csv"])
+        cls.tmp = tempfile.TemporaryDirectory()
+        raw = os.path.join(cls.tmp.name, "raw")
+        os.makedirs(raw)
+        for name in ("UI.xml", "Backend.xml"):
+            with open(os.path.join(TWO_FILE, name), encoding="utf-16") as fh:
+                text = fh.read()
+            if name == "UI.xml":
+                for old, path in (('pathList="file:Backend"', f'pathList="{mac} {win}"'),
+                                  ("<UniversalPathList>file:Backend</UniversalPathList>",
+                                   f"<UniversalPathList>{mac}</UniversalPathList>"),
+                                  ('Open File [ "Backend" ]', f"Open File [ {local} ; {linux} ]")):
+                    assert old in text, "fixture changed; injection point is gone"
+                    text = text.replace(old, path)
+            with open(os.path.join(raw, name), "w", encoding="utf-16") as fh:
+                fh.write(text)
+        cls.out = os.path.join(cls.tmp.name, "migration", "specs")
+        cls.planted = cls.run_cli(raw, cls.out)
+        cls.plain = cls.run_cli(TWO_FILE, os.path.join(cls.tmp.name, "plain"))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    @staticmethod
+    def run_cli(raw, out):
+        import json
+        import subprocess
+        run = subprocess.run([sys.executable, parse_ddr.__file__, raw, out], capture_output=True, text=True)
+        assert run.returncode == 0, run.stderr
+        specs = {}
+        for name in sorted(os.listdir(out)):
+            with open(os.path.join(out, name), encoding="utf-8") as fh:
+                specs[name] = json.load(fh)
+        return specs
+
+    def test_no_home_folder_name_in_any_file_or_file_name(self):
+        self.assertEqual(len(self.planted), 11)
+        for name in self.planted:
+            with open(os.path.join(self.out, name), encoding="utf-8") as fh:
+                text = fh.read()
+            for planted in (self.PERSON, "surname"):
+                self.assertNotIn(planted, name.lower())
+                self.assertNotIn(planted, text.lower(), name)
+
+    def test_paths_keep_their_root_and_the_rest(self):
+        statuses = next(v for v in self.planted["06_value_lists.json"] if v["name"] == "Statuses")
+        self.assertEqual(statuses["paths"], ["filemac:/Macintosh HD/Users/<user>/Documents/Backend"])
+        self.assertEqual(statuses["matched_path"], statuses["paths"][0])
+        topology = repr(self.planted["00_topology.json"])
+        self.assertIn("filewin:/C:/Users/<user>/Docs/Backend", topology)
+        step = self.planted["04_layouts.json"][0]["buttons"][2]["description"]
+        self.assertEqual(step, "Open File [ C:\\Users\\<user>\\out.csv ; /home/<user>/out.csv ]")
+
+    def test_references_resolve_as_before(self):
+        def resolution(value):
+            if isinstance(value, dict):
+                kept = {k: v for k, v in value.items()
+                        if k in ("resolved_to", "resolved_via", "resolved_source_file", "unresolved",
+                                 "primary_base_table_file", "ambiguous_candidates", "reference")}
+                return [kept] + [r for v in value.values() for r in resolution(v)]
+            if isinstance(value, list):
+                return [r for v in value for r in resolution(v)]
+            return []
+        self.assertIn("path", repr(resolution(self.plain["00_topology.json"])))
+        for name in self.plain:
+            self.assertEqual(resolution(self.planted[name]), resolution(self.plain[name]), name)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

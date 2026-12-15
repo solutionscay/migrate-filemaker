@@ -9,9 +9,12 @@ Usage:
     If output_dir is omitted, specs are written to a "specs" folder
     next to the input file (or inside the input directory).
 
-    The specs keep data-source paths, matched paths and account names as the
-    DDR has them. Keep them in the ignored DDR staging folder, out of version
-    control. 00_topology.json names each input by its file name only.
+    In a migration repository, run it from the root and write to migration/specs:
+        python3 "$SKILL_DIR/scripts/parse_ddr.py" filemaker-source/ddr migration/specs
+
+    The specs are parsed output, like migration/objects/, and can be committed.
+    A home folder name in a path becomes <user>, as in explode_ddr.py output.
+    00_topology.json names each input by its file name only.
 
     The input can be:
     - A single FMPReport type="Report" XML file (UTF-16 LE encoded)
@@ -53,6 +56,41 @@ def parse_xml(path):
     # warning channel stays meaningful rather than crying wolf on every run.
     cleaned = cleaned.lstrip("﻿ \t\r\n")
     return ET.ElementTree(ET.fromstring(cleaned))
+
+
+# ─── REDACTION (explode_ddr.py uses the same redact) ─────────────────────────
+
+# A home folder in a path. Group 1 is the home root, kept as it is; the name after it
+# becomes <user>. POSIX roots: /Users/, /home/ (also under /Volumes/<volume>/ and in
+# filemac:/<volume>/Users/) and the URL-encoded %2FUsers%2F; a name there has no white
+# space. Windows roots: C:\Users\ and filewin:/C:/Users/; a profile name may hold spaces
+# when a separator follows it. Shared folders that name no person are kept.
+_KEEP = r'(?!(?:Shared|Public|Default|All Users)(?:[/\\"\s]|%2F|$))'
+_HOME = (
+    re.compile(r'(?i)(\b[A-Z]:[\\/]Users[\\/])' + _KEEP +
+               r'(?:[^/\\\n"<>:|*?]{1,64}?(?=[\\/])|[^/\\\s"<>:|*?]+)'),
+    re.compile(r'(?i)((?:/|%2F)(?:Users|home)(?:/|%2F))' + _KEEP + r'[^/\\\s"<>%]+'),
+)
+USER = "<user>"
+
+
+def redact(text):
+    """Replace the home folder name in every path in text with <user>."""
+    for pattern in _HOME:
+        text = pattern.sub(lambda m: m.group(1) + USER, text)
+    return text
+
+
+def redact_data(value):
+    """redact() on every string in JSON data, dictionary keys included. It works on the
+    values, not on the JSON text, where each backslash of a Windows path is doubled."""
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, dict):
+        return {redact_data(k): redact_data(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [redact_data(v) for v in value]
+    return value
 
 
 # ─── HELPERS (module-level, take explicit params) ────────────────────────────
@@ -351,6 +389,8 @@ def check_unique_source_files(ddr_files):
 # ─── WRITE HELPER ────────────────────────────────────────────────────────────
 
 def write_json(output_dir, name, data):
+    # References were resolved before this point, so redaction does not change them.
+    data = redact_data(data)
     path = os.path.join(output_dir, f"{name}.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
