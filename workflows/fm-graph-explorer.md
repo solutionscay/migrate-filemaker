@@ -5,10 +5,9 @@ Kinds: `table-occurrences`, `relationships`. One CSV row per object file. Follow
 ```bash
 python3 "$SKILL_DIR/scripts/catalog_contract.py" snapshot --objects "$OBJECTS" \
   --kind table-occurrences --kind relationships --output "$OUT_DIR/explorers/graph/catalog.json"
-python3 "$SKILL_DIR/scripts/prefill.py" "$OBJECTS" --output "$OUT_DIR/explorers/prefill.json"
 ```
 
-`prefill.json` tells `portal` from `lookup` on layouts. The script explorers use the same file: a second run leaves it as it is, and a run that would change it stops. Each entry of `layouts` (`<file-dir>/layouts/<id>`) has `layout_to` (use `layout-context`), `portal_tos` (the occurrences of its portals and of the fields shown inside them: `portal`) and `lookup_tos` (the other occurrences of fields and merge fields shown outside a portal: `lookup`). Names hold for one file: compare them only with occurrences of the same `<file-dir>`. The other uses, and a `lookup` by an auto-enter lookup, still need the grep below.
+`$OUT_DIR/explorers/prefill.json` tells `portal` from `lookup` on layouts. SKILL.md Step 3 makes it once, before the agents start; only read it. Each entry of `layouts` (`<file-dir>/layouts/<id>`) has `layout_to` (use `layout-context`), `portal_tos` (the occurrences of its portals and of the fields shown inside them: `portal`) and `lookup_tos` (the other occurrences of fields and merge fields shown outside a portal: `lookup`). Names hold for one file: compare them only with occurrences of the same `<file-dir>`. The other uses, and a `lookup` by an auto-enter lookup, still need the grep below.
 
 ## Read
 

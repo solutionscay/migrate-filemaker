@@ -190,7 +190,8 @@ class CallReader:
         m = FILE_REFERENCE.fullmatch(line)
         if m:
             self.source, self.paths = unquote(m.group(1)), []
-        m = re.fullmatch(r"(?:UniversalPathList: |\| )(\w+:.*)", line)
+        # The paths are in <UniversalPathList>, or in older DDRs in <PathList><Path>.
+        m = re.fullmatch(r"(?:UniversalPathList: |Path: |\| )(\w+:.*)", line)
         if m and any(held.startswith("FileReference ") for held in above):
             self.paths.append(m.group(1))
         m = SCRIPT.fullmatch(line)
@@ -203,10 +204,12 @@ class CallReader:
 
 
 def step_calls(step):
-    """The calls of one step. Perform Script on Server with Callback has two."""
+    """The calls of one step. Perform Script on Server with Callback has two. Install OnTimer
+    Script with script id 0 stops the timer: it calls nothing."""
     reader = CallReader()
     calls = [reader.read(line, above) for line, above in tree(step["options"])]
-    return [call for call in calls if call]
+    return [call for call in calls if call
+            and not (step["name"] == "Install OnTimer Script" and call["id"] == "0")]
 
 
 def call_place(step, call):
@@ -216,7 +219,7 @@ def call_place(step, call):
         interval = re.fullmatch(r".*; Interval: (.*) \]", step["text"], re.S)
         interval = " ".join(interval.group(1).split()) if interval else "unresolved"
         place = f"OnTimer {place}, interval {interval}"
-    if call["in"] or call["ref"] == "external":
+    if call["in"] or call["ref"] == "external" or (call["ref"] and call["source"]):
         place += f", data source {call['source'] or 'unresolved'}"
     return place
 
@@ -364,6 +367,9 @@ def build(objects):
                 record(row, call, f"{place}, {dead}" if dead else place, not dead)
             if not calls and not dead and re.match(r"[^\[]*\[ By name;", step["text"]):
                 entry["check"].append(f"{step['name']} by name (step {step['n']})")
+            if not calls and not dead and step["name"] == "Install OnTimer Script" \
+                    and "<unknown>" in step["text"]:
+                entry["check"].append(f"{step['name']} names a deleted script (step {step['n']})")
             for effect in external_effects(step):
                 text = f"{effect} (step {step['n']})"
                 if not dead:

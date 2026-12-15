@@ -207,6 +207,58 @@ class PrefillVariantTests(unittest.TestCase):
         self.assertNotIn("(step 1)", entry["external"])
         self.assertIn("MBS (step 8)", entry["external"])
 
+    def test_script_id_0_stops_the_timer(self):
+        stop = self.steps(1, "Install OnTimer Script")[1]
+        ET.SubElement(stop, "Script", {"id": "0", "name": ""})
+        entry = self.build()["scripts"]["Front.fmp12/scripts/1"]
+        self.assertIn('Script id=0 name="" ref=none', self.object_text("Front.fmp12/scripts/1-Start.txt"))
+        self.assertNotIn("scripts/0", entry["calls"])
+        self.assertNotIn("step 4", "\n".join(entry["check"]))
+
+    def test_a_timer_on_a_deleted_script_is_in_check(self):
+        timer = self.steps(1, "Install OnTimer Script")[0]
+        timer.find("StepText").text = "Install OnTimer Script [ “<unknown>”; Interval: .5 ]"
+        timer.find("Script").attrib.update({"id": "0", "name": "<unknown>"})
+        entry = self.build()["scripts"]["Front.fmp12/scripts/1"]
+        self.assertNotIn("scripts/0", entry["calls"])
+        self.assertIn("Install OnTimer Script names a deleted script (step 3)", entry["check"])
+
+    def test_unresolved_calls_have_the_documented_forms(self):
+        back = ET.SubElement(self.steps(2)[2], "FileReference", {"id": "1", "name": "Backend Link"})
+        self.steps(2)[2].remove(back)
+        self.steps(2)[2].insert(1, back)
+        self.steps(1, "Install OnTimer Script")[0].find("Script").set("id", "98")
+        self.steps(1)[0].find("Script").set("id", "97")
+        scripts = self.build()["scripts"]
+        calls = (scripts["Front.fmp12/scripts/1"]["calls"] + "\n" + scripts["Front.fmp12/scripts/2"]["calls"]).split("\n")
+        workflow = (ROOT / "workflows" / "fm-script-explorer.md").read_text(encoding="utf-8")
+        for form, values in (
+            ("unresolved: scripts/<id> (step N, ref=<status>)", ("97", "1", "", "", "missing")),
+            ("unresolved: scripts/<id> (step N, data source <name>, ref=<status>)",
+             ("99", "3", "Backend Link", "", "missing")),
+            ("unresolved: scripts/<id> (step N, data source <name>, ref=<status>)",
+             ("5", "2", "Only Variable", "", "external")),
+            ("unresolved: scripts/<id> (OnTimer step N, interval <interval as written>, ref=<status>)",
+             ("98", "3", "", ".5", "missing")),
+        ):
+            self.assertIn(f"`{form}`", workflow)
+            for hole, value in zip(("<id>", "N,", "<name>", "<interval as written>", "<status>"),
+                                   (values[0], values[1] + ",", *values[2:])):
+                form = form.replace(hole, value)
+            self.assertIn(form, calls)
+
+    def test_external_reference_with_path_children(self):
+        reference = self.steps(2)[0].find("FileReference")
+        reference.remove(reference.find("UniversalPathList"))
+        paths = ET.SubElement(reference, "PathList")
+        ET.SubElement(paths, "Path").text = "file:Back"
+        ET.SubElement(paths, "Path").text = "$$BackPath"
+        scripts = self.build()["scripts"]
+        self.assertIn("Path: file:Back", self.object_text("Front.fmp12/scripts/2-Shared_Name.txt"))
+        self.assertIn("Back.fmp12/scripts/3 (step 1, data source Back By Variable)",
+                      scripts["Front.fmp12/scripts/2"]["calls"])
+        self.assertEqual(scripts["Back.fmp12/scripts/3"]["callers"], f"{FRONT}/scripts/2-Shared_Name.txt")
+
     def test_fields_with_only_a_name(self):
         long_name = "Portal Detail::" + "q" * 170  # printed on a `|` line
         for key, name in (("1", "Invoices::number"), ("2", "Customers::name"), ("4", long_name)):
@@ -305,9 +357,13 @@ class PrefillOutputTests(unittest.TestCase):
 
 
 class PrefillGuidanceTests(unittest.TestCase):
-    def test_the_workflows_name_the_helper(self):
-        for relative in ("SKILL.md", "workflows/fm-script-explorer.md", "workflows/fm-graph-explorer.md"):
-            self.assertIn('"$SKILL_DIR/scripts/prefill.py"', (ROOT / relative).read_text(encoding="utf-8"))
+    def test_the_run_command_is_in_one_place_and_the_workflows_read_the_result(self):
+        command = '"$SKILL_DIR/scripts/prefill.py"'
+        files = [ROOT / "SKILL.md", *(ROOT / "workflows").glob("*.md"), *(ROOT / "reference").glob("*.md")]
+        self.assertEqual([p.name for p in files if command in p.read_text(encoding="utf-8")], ["SKILL.md"])
+        for name in ("fm-script-explorer.md", "fm-graph-explorer.md"):
+            self.assertIn("`$OUT_DIR/explorers/prefill.json`",
+                          (ROOT / "workflows" / name).read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
