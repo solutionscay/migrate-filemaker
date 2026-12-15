@@ -184,5 +184,11 @@ class PrefillOutputTests(unittest.TestCase):
         self.assertFalse((self.root / "elsewhere.json").exists())
 
 
+class PrefillGuidanceTests(unittest.TestCase):
+    def test_the_workflows_name_the_helper(self):
+        for relative in ("SKILL.md", "workflows/fm-script-explorer.md", "workflows/fm-graph-explorer.md"):
+            self.assertIn('"$SKILL_DIR/scripts/prefill.py"', (ROOT / relative).read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()
