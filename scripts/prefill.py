@@ -91,32 +91,43 @@ def cell(lines, empty="none"):
 
 
 def text_lines(lines):
-    """How many of a step's lines are its step text, or None when that is not clear. The rest of
-    a text that runs over several lines has the indent of the option lines under the step, so
-    only the brackets tell: the text is `<name> [ ... ]`, and some steps add `[ ... ]` lines."""
+    """(how many of a step's lines are its step text, whether that is sure). The rest of a text
+    that runs over several lines has the indent of the option lines under the step, so only the
+    brackets tell: the text is `<name> [ ... ]`, and some steps add `[ ... ]` lines.
+
+    A calculation that ends in a // comment takes the last bracket into the comment, so a
+    comment that ends in ` ]` may or may not end the text. After one, the rest is read as
+    records only when it holds no script, or one script that the text names. If not, the count
+    is None."""
     if "[" not in lines[0] and not "".join(lines[1:2]).startswith("[ "):
-        return 1
-    text, depth, in_comment = "\n".join(lines), 0, None
+        return 1, True
+    text, depth, end, sure = "\n".join(lines), 0, None, True
     for m in STEP_TOKEN.finditer(text):
         token, after = m.group(), text[m.end():m.end() + 3]
+        line = text.count("\n", 0, m.end())
         if token == "[":
             depth += 1
         elif token == "]":
             depth = max(depth - 1, 0)
             if not depth and after[:1] in ("", "\n") and after != "\n[ ":
-                return text.count("\n", 0, m.end()) + 1
-        elif token.startswith("//") and token.endswith(" ]"):
-            # A calculation that ends in a comment takes the last bracket into the comment.
-            number = text.count("\n", 0, m.end())
-            if not lines[number].startswith("|"):
-                in_comment = number + 1
-    return in_comment
+                end = line + 1
+                break
+        elif token.startswith("//") and token.endswith(" ]") and not lines[line].startswith("|"):
+            end, sure = line + 1, False
+            if after == "\n[ ":
+                depth = 0
+    if not sure:
+        scripts = [m for m in map(SCRIPT.fullmatch, lines[end:]) if m]
+        if len(scripts) > 1 or any(f"“{unquote(m.group(2))}”" not in "\n".join(lines[:end])
+                                   for m in scripts):
+            end = None
+    return end, sure and end is not None
 
 
 def script_steps(lines):
-    """[{n, on, name, text, options, clear}] for the body of a script object file. `text` is the
-    whole step text and `options` are the lines under it. When `clear` is False the two cannot
-    be told apart: every line is in `text`, so none is read as a record."""
+    """[{n, on, name, text, options, sure}] for the body of a script object file. `text` is the
+    whole step text and `options` are the lines under it. When the two cannot be told apart,
+    every line is in `text`, so none is read as a record."""
     steps = []
     for line in lines:
         m = STEP.fullmatch(line)
@@ -127,8 +138,7 @@ def script_steps(lines):
     for step in steps:
         held = step.pop("lines")
         # A comment step has no records, and its text has no brackets to count.
-        count = None if held[0].startswith("#") else text_lines(held)
-        step["clear"] = count is not None or held[0].startswith("#")
+        count, step["sure"] = (None, True) if held[0].startswith("#") else text_lines(held)
         step["text"] = "\n".join(held[:count])
         step["options"] = held[count:] if count else []
         step["name"] = re.split(r" ?\[", held[0], maxsplit=1)[0].strip()
@@ -349,7 +359,7 @@ def build(objects):
             if step["text"].startswith("#"):
                 continue  # a comment step
             calls, dead = step_calls(step), step["dead"]
-            if not step["clear"] and dead != "disabled" \
+            if not step["sure"] and dead != "disabled" \
                     and any(SCRIPT.fullmatch(line.strip()) for line in step["text"].split("\n")):
                 entry["check"].append(f"step {step['n']}: the end of the step text is not clear; "
                                       "read the step for calls")

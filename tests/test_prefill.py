@@ -197,6 +197,45 @@ class PrefillVariantTests(unittest.TestCase):
         self.assertNotIn("(step 1)", entry["calls"])
         self.assertIn("step 1: the end of the step text is not clear; read the step for calls", entry["check"])
 
+    def test_a_comment_that_ends_in_a_bracket_is_no_sure_end(self):
+        unclear = "step 1: the end of the step text is not clear; read the step for calls"
+        note = "Perform Script [ “Shared Name”; Parameter: 1 // note ]"
+        real = "Front.fmp12/scripts/2 (step 1)"
+        for rest, kept in (
+            ("", True),
+            ('\n[ "first line\nScript id=5 name=Orphan\nlast line" ]', True),  # a second group
+            ('\n& "first line\nScript id=5 name=Orphan\ntruncated', False),
+            ("\nScript id=5 name=Orphan", False),
+            ('\nScript id=5 name="Shared Name"', False),
+            ("\n[ 1 ]\nScript id=5 name=Orphan\n& $x ]", False),
+        ):
+            with self.subTest(rest=rest):
+                self.setUp()
+                self.steps(1)[0].find("StepText").text = note + rest
+                scripts = self.build()["scripts"]
+                entry = scripts["Front.fmp12/scripts/1"]
+                (self.assertIn if kept else self.assertNotIn)(real, entry["calls"])
+                self.assertEqual(unclear in entry["check"], bool(rest))
+                self.assertNotIn("scripts/5", entry["calls"])
+                self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
+
+    def test_a_cut_text_of_a_step_that_calls_nothing(self):
+        step = self.steps(1, "Set Variable")[0]
+        step.find("StepText").text = "Set Variable [ $a; Value:1 // note ]\nScript id=5 name=Orphan"
+        scripts = self.build()["scripts"]
+        self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
+        self.assertIn("step 6: the end of the step text is not clear; read the step for calls",
+                      scripts["Front.fmp12/scripts/1"]["check"])
+
+    def test_escaped_quotes_and_block_comments_in_a_step_text(self):
+        self.steps(1)[0].find("StepText").text = (
+            'Perform Script [ “Shared Name”; Parameter: "first \\" ] // still a string\n'
+            'Script id=5 name=Orphan\nlast" /* ] // MBS ( 1 ) */ ]')
+        scripts = self.build()["scripts"]
+        self.assertIn("Front.fmp12/scripts/2 (step 1)", scripts["Front.fmp12/scripts/1"]["calls"])
+        self.assertNotIn("(step 1)", scripts["Front.fmp12/scripts/1"]["external"])
+        self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
+
     def test_a_script_name_is_not_an_external_function(self):
         self.front.find(".//ScriptCatalog/Script[@id='2']").set("name", "MBS(1)")
         step = self.steps(1)[0]
@@ -269,6 +308,15 @@ class PrefillVariantTests(unittest.TestCase):
         self.assertIn("Name: Customers::name", self.object_text("Front.fmp12/layouts/5-Invoice.txt"))
         self.assertEqual(entry["lookup_tos"], ["Customers", "Payments"])
         self.assertEqual(entry["portal_tos"], ["Lines", "Portal Detail", "Line Products"])
+
+    def test_a_name_on_a_deleted_occurrence_is_in_neither_list(self):
+        for key, marker in (("2", "<Table Missing>"), ("4", "<unknown>")):
+            field = self.layout.find(f".//Object[@key='{key}']/FieldObj")
+            field.remove(field.find("DDRInfo"))
+            field.find("Name").text = f"{marker}::field"
+        entry = self.build()["layouts"]["Front.fmp12/layouts/5"]
+        self.assertEqual(entry["lookup_tos"], ["Payments"])
+        self.assertEqual(entry["portal_tos"], ["Lines", "Line Products"])
 
     def test_nested_containers_keep_the_portal_scope(self):
         portal, outside = (self.layout.find(f"Object[@key='{key}']") for key in "37")
