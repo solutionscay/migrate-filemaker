@@ -443,11 +443,33 @@ class SeveralCatalogsTests(unittest.TestCase):
         self.assertIn("3 objects exactly once", out)
         self.assertRegex(out, rf"note: 2 batch.*not checked: {self.catalog('layouts')};")
 
-    def test_verify_an_assignment_from_another_folder(self):
-        tsv = self.root / self.write_tsv("layouts", "scripts")
-        out = self.ok("verify", "--catalog", str(self.root / self.catalog("scripts")),
-                      "--assignment", str(tsv), cwd=self.tmp.name)
-        self.assertIn("3 objects exactly once", out)
+    def test_verify_an_assignment_from_another_folder_names_the_root(self):
+        tsv = str(self.root / self.write_tsv("layouts", "scripts"))
+        catalog = str(self.root / self.catalog("scripts"))
+        self.assertIn("3 objects exactly once", self.ok("verify", "--catalog", catalog, "--assignment", tsv))
+        for args in (["--assignment", tsv], ["--catalog", catalog, "--assignment", tsv]):
+            with self.subTest(args=args):
+                run = self.run_cli("verify", *args, cwd=self.tmp.name)
+                self.assertEqual(run.returncode, 1, run.stdout)
+                self.assertIn("run verify from the root of the migration repository", run.stderr)
+
+    def test_verify_does_not_credit_a_catalog_with_batches_of_another(self):
+        # The same kind and batch names, but other objects.
+        CatalogContractTests.write_index(None, self.root / "migration" / "other", [
+            ("A.fmp12", "scripts", str(n), "Other", f"Folder{n}", f"A.fmp12/scripts/{n}-Other.txt")
+            for n in range(3)])
+        self.ok("snapshot", "--objects", "migration/other", "--kind", "scripts",
+                "--output", self.catalog("other-scripts"))
+        folder = (self.root / self.catalog("other-scripts")).parent
+        entries = json.loads((folder / "catalog.json").read_text(encoding="utf-8"))["entries"]
+        CatalogContractTests.write_csvs(None, folder, entries)
+        tsv = self.write_tsv("scripts")
+        self.ok("verify", *self.catalogs("scripts"), "--assignment", tsv)
+        self.assertIn("has no batches of", self.fails(
+            "verify", *self.catalogs("other-scripts"), "--assignment", tsv))
+        out = self.ok("verify", *self.catalogs("other-scripts"),
+                      "--assignment", self.write_tsv("scripts", "other-scripts"))
+        self.assertIn(f"not checked: {self.catalog('scripts')};", out)
 
     def test_verify_fails_when_the_assignment_does_not_fit_the_catalog(self):
         tsv = self.write_tsv("scripts")

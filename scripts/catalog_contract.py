@@ -46,6 +46,7 @@ LOCATION_KEYS = ("format_version", "objects")
 BATCH_SIZE = 50
 BATCH_LINES = 6000
 ASSIGNMENT_COLUMNS = ("catalog", "output_file", "source_id", "lines")
+ROOT_HINT = "run verify from the root of the migration repository, where assign ran"
 INDEX_COLUMNS = ("file", "kind", "id", "name", "folder", "path", "sha256", "lines")
 
 
@@ -241,6 +242,8 @@ def verify_catalog(
 ) -> tuple[int, set[tuple[str, str]]]:
     """Check one catalog, or only its share of an assignment's batches. Returns the number of
     objects and the batches checked."""
+    if batches is not None and not path.is_file():
+        raise ValueError(f"no catalog at {path}; {ROOT_HINT}")
     catalog = json.loads(path.read_text(encoding="utf-8"))
     objects = objects_folder(catalog, path)
     entries = catalog.get("entries", [])
@@ -256,10 +259,11 @@ def verify_catalog(
     share: set[tuple[str, str]] = set()
     if batches is not None:
         # One agent's share: only its batches must be complete; other CSVs are not read.
-        share = catalog_share(batches, path, catalog["kinds"])
+        # The TSV names its catalogs relative to the folder assign ran in, the repository root.
+        share = {batch for batch in batches if Path(batch[0]).resolve() == path.resolve()}
         mine = {output_file for _, output_file in share}
         if not mine:
-            raise ValueError(f"the assignment has no batches of {path}")
+            raise ValueError(f"the assignment has no batches of {path}; {ROOT_HINT}")
         unknown = sorted(mine - {e["output_file"] for e in entries})
         if unknown:
             raise ValueError(
@@ -309,15 +313,6 @@ def assigned_batches(path: Path) -> list[tuple[str, str]]:
         if not {"catalog", "output_file"} <= set(reader.fieldnames or []):
             raise ValueError(f"{path} lacks required columns: catalog, output_file")
         return list(dict.fromkeys((row["catalog"], row["output_file"]) for row in reader))
-
-
-def catalog_share(
-    batches: list[tuple[str, str]], path: Path, kinds: list[str]
-) -> set[tuple[str, str]]:
-    """The batches of one catalog. The TSV's catalog paths are relative to the folder assign ran
-    in; when none leads to this catalog from here, its kinds tell its batches apart."""
-    named = {batch for batch in batches if Path(batch[0]).resolve() == path.resolve()}
-    return named or {batch for batch in batches if batch[1].split("/", 1)[0] in kinds}
 
 
 def pack(weights: dict[Any, int], bins: int) -> list[list[Any]]:
