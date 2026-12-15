@@ -137,8 +137,8 @@ python3 "$SKILL_DIR/scripts/leak_scan.py" --staged
 It reads the staged files and lists each line or file name that holds a home folder, a path on a named macOS volume, a FileMaker server, an IP address, an e-mail address, this machine's user or host name, or an AWS key id. It never prints the value itself.
 
 - Exit 0: commit.
-- Exit 1: fix each line, for example with a relative path, a file name or `<user>`. When you reviewed a finding and keep it (a server the plan needs), add `<path glob> <category>` to `.leak-scan-allow` at the repository root.
-- Exit 2: a file could not be read, so the scan is incomplete. Fix that first.
+- Exit 1: fix each line, for example with a relative path, a file name or `<user>`. When you reviewed a finding and keep it (a server the plan needs), add a line `<path glob> <category>` to `.leak-scan-allow` at the repository root. The category (`email`, `fm-host`, ...) accepts the finding in the content and in the file name; `*` accepts every category. Write `?` for a space in a path. Lines starting with `#` are comments.
+- Exit 2: a file could not be read, or a line of `.leak-scan-allow` is not valid. The message names the file and, for an allow line, its number. Fix that first.
 
 To run the scan on every commit, put `python3 <skill folder>/scripts/leak_scan.py --staged || exit 1` in `.git/hooks/pre-commit`. Git does not track that file, so the path stays on this machine.
 

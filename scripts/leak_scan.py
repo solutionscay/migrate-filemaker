@@ -29,10 +29,15 @@ the fmnet:/*/ wildcard host, and the documentation addresses 192.0.2.0/24,
 Each finding prints as `path:line: category` (`path: category (file name)` for a name),
 with any detail in the path shown as <redacted>. The value itself is never printed.
 
-Exit status: 0 nothing found, 1 findings, 2 a file could not be read (scan incomplete).
+Exit status: 0 nothing found, 1 findings, 2 a file could not be read or a line of the
+allow file is not valid (scan incomplete).
 
 An allow file holds one reviewed finding per line: a path glob, white space, and a
-category or *. It names files, never the values. Lines starting with # are comments.
+category or *. The category accepts the finding in the content and in the file name; write
+it without "(file name)". Lines starting with # are comments. Any other line is reported
+by number and the exit status is 2. A glob holds no white space: write ? for a space, as
+in my?notes.md (? stands for any one character). When the allow file in use is scanned
+itself, the globs of its valid lines are not; its comments, other lines and name are.
 
 A text scan cannot know a client's business words, people's plain names or secrets of
 an unknown format. Review account objects, security CSVs, data sources, file options,
@@ -79,6 +84,7 @@ PATTERNS = {
 IPV4 = re.compile(r"(?<![\w.])(\d{1,3}(?:\.\d{1,3}){3})(?!\.?\d)(?!\w)")
 DOC_NETS = [ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24",
                                                "127.0.0.0/8", "0.0.0.0/32", "255.255.255.255/32")]
+CATEGORIES = {*PATTERNS, "ip-address", "local-name", "email-slug"}
 EMAIL_SLUG = re.compile(
     r"(?i)[\w.+-]+_(?!" + EXAMPLE_DOMAIN + END + r")[\w-]+(?:\.[\w-]+)*"
     r"\.(?:com|org|net|edu|gov|mil|int|io|co|us|uk|ca|de|fr|es|it|nl|jp|au|nz|info|biz|me|app|dev)(?![\w-])")
@@ -187,30 +193,58 @@ def tree(root: Path):
                 yield rel, None, error.strerror or str(error)
 
 
-def read_allow(path: Path | None) -> list[tuple[str, str]]:
-    if not path or not path.is_file():
-        return []
-    rules = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        parts = line.split()
-        if len(parts) == 2 and not parts[0].startswith("#"):
-            rules.append((parts[0], parts[1]))
-    return rules
+def allow_rule(line: str) -> tuple[str, str] | None:
+    """(path glob, category) of a valid allow line, or None."""
+    parts = line.split()
+    if len(parts) == 2 and not parts[0].startswith("#") and parts[1] in CATEGORIES | {"*"}:
+        return parts[0], parts[1]
+    return None
 
 
-def scan(files, scanner: Scanner, allow: list[tuple[str, str]], out=sys.stdout) -> int:
+def read_allow(path: Path) -> tuple[list[tuple[str, str]], list[tuple[int, str]]]:
+    """The rules of an allow file, and (line number, problem) for each line that is not valid."""
+    if not path.is_file():
+        return [], []
+    text, is_text = decode(path.read_bytes())
+    if not is_text:
+        return [], [(1, "the allow file is not UTF-8 or UTF-16 text")]
+    rules, problems = [], []
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        rule = allow_rule(line)
+        if rule:
+            rules.append(rule)
+        elif len(line.split()) != 2:
+            problems.append((number, "an allow line needs two words: a path glob (? for a space) and a category"))
+        else:
+            problems.append((number, "unknown category in an allow line"))
+    return rules, problems
+
+
+def path_under(path: Path, root: Path) -> str | None:
+    """path as scanned under root, or None when it is outside. Links to it do not count."""
+    try:
+        return (path.parent.resolve() / path.name).relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return None
+
+
+def scan(files, scanner: Scanner, allow: list[tuple[str, str]], allow_path: str | None = None,
+         out=sys.stdout) -> int:
+    """allow_path is the scanned path of the allow file in use: its valid lines are skipped."""
     findings = errors = binary = 0
 
-    def report(path, where, category):
+    def report(path, where, category, suffix=""):
         nonlocal findings
         if any(fnmatch.fnmatchcase(path, g) and c in ("*", category) for g, c in allow):
             return
         findings += 1
-        print(f"{scanner.shown(path)}{where}: {category}", file=out)
+        print(f"{scanner.shown(path)}{where}: {category}{suffix}", file=out)
 
     for path, data, error in files:
         for category in dict.fromkeys(scanner.name_categories(path)):
-            report(path, "", f"{category} (file name)")
+            report(path, "", category, " (file name)")
         if data is None:
             errors += 1
             print(f"{scanner.shown(path)}: cannot read: {error}", file=sys.stderr)
@@ -222,6 +256,8 @@ def scan(files, scanner: Scanner, allow: list[tuple[str, str]], out=sys.stdout) 
                 report(path, " (binary)", category)
             continue
         for number, line in enumerate(text.splitlines(), 1):
+            if path == allow_path and allow_rule(line):
+                continue
             for category in dict.fromkeys(scanner.categories(line)):
                 report(path, f":{number}", category)
     print(f"leak_scan: {findings} finding(s), {errors} unreadable file(s), "
@@ -256,8 +292,13 @@ def main(argv: list[str] | None = None) -> int:
         else:
             root = Path(git(args.repo or Path.cwd(), "rev-parse", "--show-toplevel").decode().strip())
             files = tracked(root, args.staged)
-        allow = read_allow(args.allow or root / ".leak-scan-allow")
-        return scan(files, scanner, allow)
+        allow_file = args.allow or root / ".leak-scan-allow"
+        allow_path = path_under(allow_file, root)
+        allow, problems = read_allow(allow_file)
+        for number, problem in problems:
+            print(f"{scanner.shown(allow_path or allow_file.name)}:{number}: {problem}", file=sys.stderr)
+        status = scan(files, scanner, allow, allow_path)
+        return 2 if problems else status
     except OSError as error:
         print(f"leak_scan: cannot scan: {error}", file=sys.stderr)
         return 2

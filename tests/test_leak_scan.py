@@ -235,6 +235,104 @@ class GitModeTest(ScanTestCase):
         self.assertEqual(code, 1)
         self.assertEqual(self.categories(out), {"email"})
 
+    def allow(self, *lines, name=".leak-scan-allow"):
+        (self.repo / name).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def test_plain_category_accepts_a_finding_on_the_file_name_and_in_the_content(self):
+        (self.repo / f"{EMAIL}.md").write_text(EMAIL + "\n" + FM_HOST + "\n", encoding="utf-8")
+        git(self.repo, "add", "-A")
+        out = self.scan()[1]
+        self.assertIn("<redacted>: email (file name)", out)
+        self.assertIn("<redacted>:1: email", out)
+        self.allow("*.md email")
+        code, out, err = self.scan()
+        self.assertEqual((code, self.categories(out)), (1, {"fm-host"}), out + err)
+        self.allow("*.md fm-host")  # near miss: another category accepts neither email finding
+        self.assertEqual(self.categories(self.scan()[1]), {"email", "email (file name)"})
+        self.allow("*.txt email", "*.md fm-host")  # near miss: another path
+        self.assertEqual(self.categories(self.scan()[1]), {"email", "email (file name)"})
+        self.allow("*.md *")
+        self.assertEqual(self.scan()[0], 0)
+
+    def test_globs_of_the_allow_file_in_use_are_not_scanned(self):
+        (self.repo / f"{EMAIL}.md").write_text("clean\n", encoding="utf-8")
+        self.allow(f"{EMAIL}.md email")
+        git(self.repo, "add", "-A")
+        for args in ((), ("--staged",)):
+            with self.subTest(args=args):
+                code, out, err = self.scan(*args)
+                self.assertEqual(code, 0, out + err)
+
+    def test_allow_option_exempts_that_file_only(self):
+        (self.repo / f"{EMAIL}.md").write_text("clean\n", encoding="utf-8")
+        for folder in ("lists", "copy"):
+            (self.repo / folder).mkdir()
+            self.allow(f"{EMAIL}.md email", name=f"{folder}/reviewed.txt")
+        self.allow(f"{EMAIL}.md email")  # the default file is not in use with --allow
+        git(self.repo, "add", "-A")
+        for args in ((), ("--staged",)):
+            with self.subTest(args=args):
+                code, out, err = self.scan("--allow", self.repo / "lists" / "reviewed.txt", *args)
+                self.assertEqual(code, 1, out + err)
+                self.assertIn("copy/reviewed.txt:1: email", out)
+                self.assertIn(".leak-scan-allow:1: email", out)
+                self.assertNotIn("lists/reviewed.txt", out)
+                self.assert_not_echoed(out, err)
+        code, out, err = run_scan("--tree", self.repo, "--no-local", "--allow", "lists/reviewed.txt",
+                                  cwd=self.repo)  # a relative path and tree mode
+        self.assertNotIn("lists/reviewed.txt", out)
+        self.assertIn("copy/reviewed.txt:1: email", out)
+
+    def test_comments_bad_lines_and_the_name_of_the_allow_file_are_scanned(self):
+        name = f"{EMAIL}.txt"
+        self.allow(f"# asked {EMAIL}", "", f"{EMAIL}.md email", f"{EMAIL} by mail", f"{EMAIL} emails", name=name)
+        git(self.repo, "add", "-A")
+        code, out, err = self.scan("--allow", self.repo / name)
+        self.assertEqual(code, 2, out + err)
+        self.assertEqual([line for line in out.splitlines() if not line.startswith("leak_scan:")],
+                         ["<redacted>: email (file name)", "<redacted>:1: email", "<redacted>:4: email",
+                          "<redacted>:5: email"])
+        self.assertEqual(len(err.splitlines()), 2, err)
+        self.assert_not_echoed(out, err)
+
+    def test_invalid_allow_line_is_reported_by_number_and_exits_2(self):
+        for bad in ("plan.md", "plan.md email extra", "my notes.md email", "plan.md e-mail",
+                    "plan.md Email", "plan.md email (file name)", "plan.md email # why"):
+            with self.subTest(bad=bad):
+                self.allow("# reviewed", "plan.md email", bad)
+                code, out, err = self.scan()
+                self.assertEqual(code, 2, out + err)
+                self.assertIn(".leak-scan-allow:3: ", err)
+                self.assertEqual(len(err.splitlines()), 1, err)
+                for word in ("plan.md", "notes.md", "extra", "e-mail"):
+                    self.assertNotIn(word, err)
+
+    def test_valid_allow_file_forms_exit_0(self):
+        (self.repo / "plan.md").write_text(EMAIL + "\n", encoding="utf-8")
+        text = "# one\n\n  # indented comment\n\tplan.md \t email  \nother.md email-slug\n"
+        for encoding in ("utf-8", "utf-8-sig", "utf-16"):
+            with self.subTest(encoding=encoding):
+                (self.repo / ".leak-scan-allow").write_text(text, encoding=encoding)
+                code, out, err = self.scan()
+                self.assertEqual((code, err), (0, ""), out)
+
+    def test_allow_file_that_is_not_text_exits_2(self):
+        (self.repo / ".leak-scan-allow").write_bytes(b"plan.md email\n\xff\xfa\n")
+        code, _, err = self.scan()
+        self.assertEqual(code, 2)
+        self.assertIn(".leak-scan-allow:1: ", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_question_mark_names_a_path_with_a_space(self):
+        (self.repo / "my notes.md").write_text(EMAIL + "\n", encoding="utf-8")
+        (self.repo / "mynotes.md").write_text(EMAIL + "\n", encoding="utf-8")
+        git(self.repo, "add", "-A")
+        self.allow("my?notes.md email")
+        code, out, err = self.scan()
+        self.assertEqual((code, err), (1, ""))
+        self.assertNotIn("my notes.md", out)
+        self.assertIn("mynotes.md:1: email", out)  # near miss: ? is exactly one character
+
     def test_not_a_repository_is_a_scan_error(self):
         code, _, err = run_scan("--repo", self.dir, "--no-local")
         self.assertEqual(code, 2)
