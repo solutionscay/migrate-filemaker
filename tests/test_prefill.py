@@ -184,7 +184,7 @@ class PrefillVariantTests(unittest.TestCase):
                 self.assertNotIn("scripts/5", scripts["Front.fmp12/scripts/1"]["calls"])
 
     def test_the_record_under_a_multiline_text_is_a_call(self):
-        for parameter in ('"first\nScript id=5 name=Orphan\nlast"', "$a\n& $b // a note"):
+        for parameter in ('"first\nScript id=5 name=Orphan\nlast"', "$a // a note\n& $b"):
             with self.subTest(parameter=parameter):
                 self.setUp()
                 self.steps(1)[0].find("StepText").text = f"Perform Script [ “Shared Name”; Parameter: {parameter} ]\n[ Extra ]"
@@ -205,8 +205,11 @@ class PrefillVariantTests(unittest.TestCase):
         for rest, balanced in (
             (f'\n& "{fake}\n{fake}\n" ]', True),
             (f"\n[ 1 ]\n{fake}\n& $x ]", True),
-            (f'\n[ "first line\n{fake}\nlast line" ]', True),  # a second group
             ("", False),
+            # A `[ ... ]` line after the comment does not balance the text either.
+            (f'\n[ "first line\n{fake}\nlast line" ]', False),
+            (f"\n[ 1 ]\n{fake}", False),
+            ("\n[ Extra ]", False),
             (f"\n{fake}", False),
             ('\nScript id=5 name="Shared Name"', False),
             (f'\n& "first line\n{fake}\ntruncated', False),

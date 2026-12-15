@@ -96,24 +96,18 @@ def text_lines(lines):
     so only the brackets tell: the text is `<name> [ ... ]`, and some steps add `[ ... ]` lines.
 
     The end is the `]` that balances the text; one in a string or comment does not count. A
-    text whose last `]` is inside a // comment has no such end. Only when the whole does not
-    balance is a `[ ... ]` line after that comment read as a group with its own brackets."""
+    text whose last `]` is inside a // comment has no such end."""
     if "[" not in lines[0] and not "".join(lines[1:2]).startswith("[ "):
         return 1
-    text, starts = "\n".join(lines), [0]
-    for start in starts:  # grows below
-        depth = 0
-        for m in STEP_TOKEN.finditer(text, start):
-            token, after = m.group(), text[m.end():m.end() + 3]
-            if token == "[":
-                depth += 1
-            elif token == "]":
-                depth -= 1
-                if not depth and after[:1] in ("", "\n") and after != "\n[ ":
-                    return text.count("\n", 0, m.end()) + 1
-            elif token.startswith("//") and token.endswith(" ]") and after == "\n[ " \
-                    and m.end() + 1 not in starts:
-                starts.append(m.end() + 1)
+    text, depth = "\n".join(lines), 0
+    for m in STEP_TOKEN.finditer(text):
+        after = text[m.end():m.end() + 3]
+        if m.group() == "[":
+            depth += 1
+        elif m.group() == "]":
+            depth -= 1
+            if not depth and after[:1] in ("", "\n") and after != "\n[ ":
+                return text.count("\n", 0, m.end()) + 1
     return None
 
 
