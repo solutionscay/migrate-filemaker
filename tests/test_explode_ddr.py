@@ -437,6 +437,19 @@ PLANTED = "".join(["plant", "ed", "person"])
 SPACED = PLANTED + " " + "".join(["sur", "name"])
 
 
+class DataSourceVariableTest(unittest.TestCase):
+    """A data source path list can hold a path and a variable: file:Back $$BackPath."""
+
+    def test_a_target_in_the_set_is_not_external(self):
+        fixture = os.path.join(HERE, "fixtures", "prefill")
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "objects")
+            explode(sorted(glob.glob(os.path.join(fixture, "*.xml"))), out)
+            text = read_text(out, "Front.fmp12/scripts/2-Shared_Name.txt")
+        self.assertIn("        Script id=3 name=Sync in=Back.fmp12\n", text)
+        self.assertIn("        Script id=5 name=Export ref=external\n", text)  # only $$OtherPath
+
+
 def posix(*parts):
     return "/" + "/".join(parts)
 

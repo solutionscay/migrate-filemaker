@@ -1249,8 +1249,9 @@ class DDRFile:
         return sources
 
 
-# Each pathList entry starts with a scheme: file:, fmnet:, filemac:, filewin:...
-_PATH_ENTRY_START = re.compile(r"[\r\n]+|\s+(?=[A-Za-z][A-Za-z0-9]*:)")
+# Each pathList entry starts with a scheme (file:, fmnet:, filemac:, filewin:...) or is a
+# variable that holds the path ($$BackPath).
+_PATH_ENTRY_START = re.compile(r"[\r\n]+|\s+(?=[A-Za-z][A-Za-z0-9]*:|\$\$?[^\W\d])")
 _PATH_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9]*:")
 
 
@@ -1258,7 +1259,7 @@ def split_path_list(value):
     """Split a FileReference pathList into its entries, in FM's try order.
 
     Entries are split on line breaks, or on whitespace that is followed by a
-    scheme prefix, so a file name with a space in it stays whole.
+    scheme prefix or a variable, so a file name with a space in it stays whole.
     """
     if not value:
         return []

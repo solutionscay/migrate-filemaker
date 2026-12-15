@@ -866,6 +866,15 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
         self.assertEqual(parse_ddr.split_path_list(value),
                          ["file:Name Name", "fmnet:/192.0.2.4/Name Name", "filewin:/C:/dir name/Name"])
 
+    def test_a_variable_is_an_entry_of_its_own(self):
+        for value, paths in (("file:Back $$BackPath", ["file:Back", "$$BackPath"]),
+                             ("$BackPath file:Back", ["$BackPath", "file:Back"]),
+                             ("file:My Back $$A $$B", ["file:My Back", "$$A", "$$B"]),
+                             ("file:$$Folder/Back", ["file:$$Folder/Back"]),
+                             ("file:Cost $5 List", ["file:Cost $5 List"])):
+            with self.subTest(value=value):
+                self.assertEqual(parse_ddr.split_path_list(value), paths)
+
     def test_alias_resolves_through_its_path(self):
         ui = _StubFile("UI.fmp12", [{"name": "Backend", "paths": ["file:Data"]}])
         m = parse_ddr.DDRMerger([ui, _StubFile("Data.fmp12")])
