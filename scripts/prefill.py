@@ -96,10 +96,10 @@ def text_lines(lines):
     so only the brackets tell: the text is `<name> [ ... ]`, and some steps add `[ ... ]` lines.
 
     The end is the `]` that balances the text, with no `[` on the next line. One in a string or
-    comment does not count. A `]` that closes nothing, anywhere in the step, makes every other
-    one doubtful, so there is no end."""
+    comment does not count. After a `]` that closes nothing there is no sure end."""
     text, depth = "\n".join(lines), 0
-    end = None if re.match(r"[^\n]*(\n\s*)?\[", text) else 1  # a step with only a name
+    if not re.match(r"[^\n]*(\n\s*)?\[", text):
+        return 1  # a step with only a name
     for m in STEP_TOKEN.finditer(text):
         if m.group() == "[":
             depth += 1
@@ -107,9 +107,9 @@ def text_lines(lines):
             if not depth:
                 return None
             depth -= 1
-            if not depth and not end and re.compile(r"\n(?!\s*\[)|\Z").match(text, m.end()):
-                end = text.count("\n", 0, m.end()) + 1
-    return end
+            if not depth and re.compile(r"\n(?!\s*\[)|\Z").match(text, m.end()):
+                return text.count("\n", 0, m.end()) + 1
+    return None
 
 
 def names_calls(text, calls):
@@ -122,10 +122,12 @@ def names_calls(text, calls):
 
 
 def script_steps(lines):
-    """[{n, on, name, text, options, clear}] for the body of a script object file. `text` is the
-    whole step text and `options` are the lines under it. When `clear` is False the two cannot
-    be told apart: every line is in `text`, so none is read as a record. FileMaker's step text
-    names each script the step calls, so a record the text does not name is not clear either."""
+    """[{n, on, name, text, options, calls, unclear}] for the body of a script object file.
+    `text` is the whole step text and `options` are the lines under it. When the two cannot be
+    told apart, every line is in `text`.
+
+    FileMaker's step text names each script the step calls. When the text has no clear end, or
+    does not name a script, `calls` is empty; `unclear` says that a line does read as a call."""
     steps = []
     for line in lines:
         m = STEP.fullmatch(line)
@@ -138,11 +140,12 @@ def script_steps(lines):
         step["name"] = re.split(r" ?\[", held[0], maxsplit=1)[0].strip()
         # A comment step has no records, and its text has no brackets to count.
         count = None if held[0].startswith("#") else text_lines(held)
-        if count and not names_calls(held[:count], step_calls(step, held[count:])):
-            count = None
-        step["clear"] = count is not None
         step["text"] = "\n".join(held[:count])
         step["options"] = held[count:] if count else []
+        calls = step_calls(step, held[count or 0:])
+        sure = bool(count) and names_calls(held[:count], calls)
+        step["calls"] = calls if sure else []
+        step["unclear"] = bool(calls) and not sure
     return steps
 
 
@@ -359,8 +362,8 @@ def build(objects):
         for step in steps:
             if step["text"].startswith("#"):
                 continue  # a comment step
-            calls, dead = step_calls(step, step["options"]), step["dead"]
-            if not step["clear"] and dead != "disabled" and step_calls(step, step["text"].split("\n")):
+            calls, dead = step["calls"], step["dead"]
+            if step["unclear"] and dead != "disabled":
                 entry["check"].append(f"step {step['n']}: the end of the step text is not clear; "
                                       "read the step for calls")
             for call in calls:

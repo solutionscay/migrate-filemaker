@@ -132,8 +132,7 @@ class PrefillTests(unittest.TestCase):
         lines = ['   1    Perform Script on Server with Callback [ “Say "hi" in=x now”; Callback: <unknown> ]',
                  '        Script id=7 name="Say "hi" in=x now" in=Back.fmp12',
                  "        Script id=8 ref=external"]
-        step = prefill.script_steps(lines)[0]
-        calls = prefill.step_calls(step, step["options"])
+        calls = prefill.script_steps(lines)[0]["calls"]
         self.assertEqual([(c["id"], c["name"], c["in"], c["ref"]) for c in calls],
                          [("7", 'Say "hi" in=x now', "Back.fmp12", ""), ("8", "", "", "external")])
 
@@ -255,6 +254,26 @@ class PrefillVariantTests(unittest.TestCase):
                 self.assertIn("step 1: the end of the step text is not clear; read the step for calls",
                               entry["check"])
                 self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
+
+    def test_a_bracket_in_a_record_does_not_change_the_end(self):
+        step = self.steps(1)[0]
+        step.find("StepText").text = "Perform Script [ “Export]” ]"
+        step.find("Script").set("name", "Export]")
+        self.front.find(".//ScriptCatalog/Script[@id='2']").set("name", "Export]")
+        entry = self.build()["scripts"]["Front.fmp12/scripts/1"]
+        self.assertIn("Script id=2 name=Export]\n", self.object_text("Front.fmp12/scripts/1-Start.txt"))
+        self.assertIn("Front.fmp12/scripts/2 (step 1)", entry["calls"])
+        self.assertNotIn("step 1:", "\n".join(entry["check"]))
+
+    def test_records_are_no_code_when_the_text_does_not_name_the_script(self):
+        step = self.steps(1)[1]
+        step.find("FileReference").set("name", "MBS(1)")
+        step.find("StepText").text = 'Perform Script [ "Save" ]'
+        entry = self.build()["scripts"]["Front.fmp12/scripts/1"]
+        self.assertNotIn("(step 2", entry["calls"])
+        self.assertNotIn("MBS (step 2)", entry["external"])
+        self.assertIn("step 2: the end of the step text is not clear; read the step for calls",
+                      entry["check"])
 
     def test_a_balanced_callback_text_with_a_comment_keeps_both_calls(self):
         step = self.steps(1)[0]
