@@ -7,7 +7,11 @@ Usage:
     python parse_ddr.py <path_to_ddr_report.xml_or_directory> [output_dir]
 
     If output_dir is omitted, specs are written to a "specs" folder
-    next to the input file (or directory).
+    next to the input file (or inside the input directory).
+
+    The specs keep data-source paths, matched paths and account names as the
+    DDR has them. Keep them in the ignored DDR staging folder, out of version
+    control. 00_topology.json names each input by its file name only.
 
     The input can be:
     - A single FMPReport type="Report" XML file (UTF-16 LE encoded)
@@ -1387,7 +1391,8 @@ class DDRMerger:
         for ddr in self.files:
             info = {
                 "name": ddr.source_file,
-                "filepath": ddr.filepath,
+                # The XML file name only: the input path can hold a home folder.
+                "filepath": os.path.basename(ddr.filepath),
                 "base_tables": [t["name"] for t in ddr.tables],
                 "counts": {
                     "tables": len(ddr.tables),

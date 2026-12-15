@@ -1110,5 +1110,36 @@ class DuplicateSourceFileTests(unittest.TestCase):
         parse_ddr.check_unique_source_files([a, b])
 
 
+class TopologyFilepathTest(unittest.TestCase):
+    """00_topology.json names each input by its XML file name, never by the path it was
+    read from: an absolute input path holds the home folder."""
+
+    def topology_filepath(self, path):
+        import json
+        with contextlib.redirect_stdout(io.StringIO()), tempfile.TemporaryDirectory() as tmp:
+            ddr = parse_ddr.DDRFile(path)
+            ddr.parse_all()
+            parse_ddr.DDRMerger([ddr]).merge_all(tmp)
+            with open(os.path.join(tmp, "00_topology.json"), encoding="utf-8") as fh:
+                written = fh.read()
+        files = json.loads(written)["files"]
+        self.assertNotIn(os.path.dirname(os.path.abspath(path)), written)
+        return [f["filepath"] for f in files]
+
+    def test_absolute_and_relative_inputs_give_the_file_name(self):
+        self.assertEqual(self.topology_filepath(os.path.abspath(FIXTURE)), ["mini_ddr.xml"])
+        old = os.getcwd()
+        os.chdir(os.path.dirname(os.path.dirname(FIXTURE)))
+        try:
+            self.assertEqual(self.topology_filepath(os.path.join("fixtures", "mini_ddr.xml")),
+                             ["mini_ddr.xml"])
+        finally:
+            os.chdir(old)
+
+    def test_the_input_path_is_still_used_to_read_and_in_diagnostics(self):
+        ddr = parse_ddr.DDRFile(FIXTURE)
+        self.assertEqual((ddr.filepath, ddr.filename), (FIXTURE, "mini_ddr.xml"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

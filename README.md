@@ -71,6 +71,8 @@ python3 scripts/catalog_contract.py snapshot|verify ...       # explorer coverag
 python3 scripts/parse_ddr.py RAW_DIR SPECS_DIR                # DDR XML -> JSON, optional
 ```
 
+`explode_ddr.py` writes `<user>` in place of the home folder name in a path, and only the FileMaker file name on the `# host:` line of `file/0-options.txt`. `LEGEND.md` says so too. `parse_ddr.py` writes its JSON to `RAW_DIR/specs` when no `SPECS_DIR` is given. The specs keep data-source paths, matched paths and account names as the DDR has them, so keep them in the ignored DDR staging folder.
+
 ## Repo layout
 
 - `scripts/`: the extractor and the coverage check
