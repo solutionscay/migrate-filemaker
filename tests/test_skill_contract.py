@@ -430,6 +430,9 @@ class GuidanceRegressionTests(unittest.TestCase):
 
     def test_all_audit_remediations_remain_explicit(self):
         required = {
+            "SKILL.md": [
+                "Every graph `fk_candidate` of `needs-profile`", "Every `auto-serial` in a table's `logic`",
+            ],
             "workflows/fm-script-explorer.md": [
                 "--kind scripts", "Choose by effect, not by name or folder",
                 "prints `ref=external` and no `in=`", "drop hits on `Script id=` lines",

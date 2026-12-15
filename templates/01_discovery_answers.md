@@ -20,7 +20,7 @@ When the answer is "I don't know", label it `unavailable` and record the default
 |---|---|---|---|---|---|
 |  |  |  |  |  |  |
 
-Fill this from the catalogs: every `open_question`, every `drop-candidate` and `unresolved` target, every `none found` caller or user, every unused table occurrence, and every row of `objects/unresolved.tsv`. Group questions that one answer settles. Rank by what the answer changes in the plan, highest first. Do not cap the list.
+Fill this from the signals that Step 4 of `SKILL.md` lists. Group questions that one answer settles. Rank by what the answer changes in the plan, highest first. Do not cap the list.
 
 ## Goals and scope
 
