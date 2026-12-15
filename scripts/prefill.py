@@ -68,6 +68,7 @@ EXTERNAL_CODE = (
 
 # `<n>    <step>` or `<n> // <step>`, n right-aligned to 4 characters (explode_ddr.script).
 STEP = re.compile(r"(?= {0,3}\d)(?=.{4})( *\d+) (   |// )(.*)")
+STEP_TOKEN = re.compile(_NOT_CODE.pattern + r"|[\[\]]", re.S)
 SCRIPT = re.compile(r'Script id=(\S+)(?: name=("(?:.*)"|\S*))?(?: (ref|in)=(\S+))?$')
 FILE_REFERENCE = re.compile(r'FileReference id=\S+ name=("(?:.*)"|\S*)(?: ref=\S+)?$')
 ATTR = r'{}=("[^"]*"|\S+)'
@@ -89,18 +90,48 @@ def cell(lines, empty="none"):
     return "\n".join(dict.fromkeys(lines)) or empty
 
 
+def text_lines(lines):
+    """How many of a step's lines are its step text, or None when that is not clear. The rest of
+    a text that runs over several lines has the indent of the option lines under the step, so
+    only the brackets tell: the text is `<name> [ ... ]`, and some steps add `[ ... ]` lines."""
+    if "[" not in lines[0] and not "".join(lines[1:2]).startswith("[ "):
+        return 1
+    text, depth, in_comment = "\n".join(lines), 0, None
+    for m in STEP_TOKEN.finditer(text):
+        token, after = m.group(), text[m.end():m.end() + 3]
+        if token == "[":
+            depth += 1
+        elif token == "]":
+            depth = max(depth - 1, 0)
+            if not depth and after[:1] in ("", "\n") and after != "\n[ ":
+                return text.count("\n", 0, m.end()) + 1
+        elif token.startswith("//") and token.endswith(" ]"):
+            # A calculation that ends in a comment takes the last bracket into the comment.
+            number = text.count("\n", 0, m.end())
+            if not lines[number].startswith("|"):
+                in_comment = number + 1
+    return in_comment
+
+
 def script_steps(lines):
-    """[{n, on, name, text, options}] for the body of a script object file. `text` is the step
-    text; `options` are the lines under it, where continuation lines of the text also are."""
+    """[{n, on, name, text, options, clear}] for the body of a script object file. `text` is the
+    whole step text and `options` are the lines under it. When `clear` is False the two cannot
+    be told apart: every line is in `text`, so none is read as a record."""
     steps = []
     for line in lines:
         m = STEP.fullmatch(line)
         if m:
-            text = m.group(3)
-            steps.append({"n": int(m.group(1)), "on": m.group(2) == "   ", "text": text,
-                          "name": re.split(r" ?\[", text, maxsplit=1)[0].strip(), "options": []})
+            steps.append({"n": int(m.group(1)), "on": m.group(2) == "   ", "lines": [m.group(3)]})
         elif steps:
-            steps[-1]["options"].append(line[8:])
+            steps[-1]["lines"].append(line[8:])
+    for step in steps:
+        held = step.pop("lines")
+        # A comment step has no records, and its text has no brackets to count.
+        count = None if held[0].startswith("#") else text_lines(held)
+        step["clear"] = count is not None or held[0].startswith("#")
+        step["text"] = "\n".join(held[:count])
+        step["options"] = held[count:] if count else []
+        step["name"] = re.split(r" ?\[", held[0], maxsplit=1)[0].strip()
     return steps
 
 
@@ -128,18 +159,19 @@ def mark_dead(steps):
 
 
 def external_effects(step):
-    """The external step or functions of one step, from the step name and its code."""
+    """The external step or functions of one step, from the step name and its code: the step
+    text, the calculations under it and their refs. Other records hold names, not code."""
     found = [step["name"]] if step["name"] in EXTERNAL_STEPS else []
-    # The step text can be cut short, so each calculation under it is read on its own.
-    parts, refs = [[step["text"]]], []
-    for line in step["options"]:
-        bare = line.strip()
-        if bare.startswith("refs: "):
-            refs += bare[6:].split(", ")
-        elif re.match(r"Calculation\b.*:$", bare):
+    # The step text can be cut short, so each calculation is read on its own.
+    text = [line for line in step["text"].split("\n") if not SCRIPT.fullmatch(line.strip())]
+    parts, refs = [text], []
+    for line, above in tree(step["options"]):
+        if line.startswith("refs: "):
+            refs += line[len("refs: "):].split(", ")
+        elif re.match(r"Calculation\b.*:$", line):
             parts.append([])
-        else:
-            parts[-1].append(re.sub(r"^\s*\| ?", "", line) if len(parts) > 1 else line)
+        elif line.startswith("|") and above and re.match(r"Calculation\b.*:$", above[-1]):
+            parts[-1].append(line[2:])
     code = "\n".join(_NOT_CODE.sub(" ", "\n".join(part)) for part in parts)
     found += [label for label, pattern in EXTERNAL_CODE
               if pattern.search(code) or f"fn:{label}" in refs]
@@ -153,13 +185,13 @@ class CallReader:
     def __init__(self):
         self.source, self.paths = "", []
 
-    def read(self, line):
+    def read(self, line, above):
         """{id, name, ref, in, source, paths} when the line is a call, else None."""
         m = FILE_REFERENCE.fullmatch(line)
         if m:
             self.source, self.paths = unquote(m.group(1)), []
-        m = re.fullmatch(r"(?:UniversalPathList: |\| )((?:file|fmnet|filemac|filewin|filelinux):.*)", line)
-        if m:
+        m = re.fullmatch(r"(?:UniversalPathList: |\| )(\w+:.*)", line)
+        if m and any(held.startswith("FileReference ") for held in above):
             self.paths.append(m.group(1))
         m = SCRIPT.fullmatch(line)
         if not m:
@@ -173,15 +205,17 @@ class CallReader:
 def step_calls(step):
     """The calls of one step. Perform Script on Server with Callback has two."""
     reader = CallReader()
-    return [call for call in (reader.read(line.strip()) for line in step["options"]) if call]
+    calls = [reader.read(line, above) for line, above in tree(step["options"])]
+    return [call for call in calls if call]
 
 
 def call_place(step, call):
     """The words in brackets after a called script: step, OnTimer interval, data source."""
     place = f"step {step['n']}"
     if step["name"] == "Install OnTimer Script":
-        interval = re.fullmatch(r".*; Interval: (.*) \]", step["text"])
-        place = f"OnTimer {place}, interval {interval.group(1) if interval else 'unresolved'}"
+        interval = re.fullmatch(r".*; Interval: (.*) \]", step["text"], re.S)
+        interval = " ".join(interval.group(1).split()) if interval else "unresolved"
+        place = f"OnTimer {place}, interval {interval}"
     if call["in"] or call["ref"] == "external":
         place += f", data source {call['source'] or 'unresolved'}"
     return place
@@ -209,7 +243,7 @@ def tree_calls(lines):
     for line, above in tree(lines):
         if line.startswith(("Step ", "Trigger ")):
             reader = CallReader()
-        call = reader.read(line)
+        call = reader.read(line, above)
         if not call:
             continue
         place, live = "", True
@@ -312,6 +346,10 @@ def build(objects):
             if step["text"].startswith("#"):
                 continue  # a comment step
             calls, dead = step_calls(step), step["dead"]
+            if not step["clear"] and dead != "disabled" \
+                    and any(SCRIPT.fullmatch(line.strip()) for line in step["text"].split("\n")):
+                entry["check"].append(f"step {step['n']}: the end of the step text is not clear; "
+                                      "read the step for calls")
             for call in calls:
                 resolve(call)
                 place = call_place(step, call)

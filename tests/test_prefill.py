@@ -166,6 +166,47 @@ class PrefillVariantTests(unittest.TestCase):
     def object_text(self, path):
         return (self.objects / path).read_text(encoding="utf-8")
 
+    def test_step_text_that_looks_like_a_record_is_not_a_call(self):
+        fake = "Script id=5 name=Orphan"
+        for expression in (f'"first line\n{fake}\nlast line"',
+                           f'"one ]\n{fake}\n]"',
+                           f'$x[1] // see [ this ]\n{fake}\n& ""',
+                           f'$x // the last ]\n& "{fake}\n{fake}\n"'):
+            with self.subTest(expression=expression):
+                self.setUp()
+                step = self.steps(1, "Set Variable")[0]
+                step.find("StepText").text = f"Set Variable [ $a; Value:{expression} ]"
+                step.find("Value/Calculation").text = expression
+                scripts = self.build()["scripts"]
+                self.assertIn("\n        Script id=5 name=Orphan", self.object_text("Front.fmp12/scripts/1-Start.txt"))
+                self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
+                self.assertNotIn("scripts/5", scripts["Front.fmp12/scripts/1"]["calls"])
+
+    def test_the_record_under_a_multiline_text_is_a_call(self):
+        for parameter in ('"first\nScript id=5 name=Orphan\nlast"', "$a\n& $b // a note"):
+            with self.subTest(parameter=parameter):
+                self.setUp()
+                self.steps(1)[0].find("StepText").text = f"Perform Script [ “Shared Name”; Parameter: {parameter} ]\n[ Extra ]"
+                scripts = self.build()["scripts"]
+                self.assertIn("Front.fmp12/scripts/2 (step 1)", scripts["Front.fmp12/scripts/1"]["calls"])
+                self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
+
+    def test_a_step_text_without_a_clear_end_asserts_no_call(self):
+        self.steps(1)[0].find("StepText").text = 'Perform Script [ “Shared Name”; Parameter: "cut short'
+        entry = self.build()["scripts"]["Front.fmp12/scripts/1"]
+        self.assertNotIn("(step 1)", entry["calls"])
+        self.assertIn("step 1: the end of the step text is not clear; read the step for calls", entry["check"])
+
+    def test_a_script_name_is_not_an_external_function(self):
+        self.front.find(".//ScriptCatalog/Script[@id='2']").set("name", "MBS(1)")
+        step = self.steps(1)[0]
+        step.find("Script").set("name", "MBS(1)")
+        step.find("StepText").text = "Perform Script [ “MBS(1)” ]"
+        entry = self.build()["scripts"]["Front.fmp12/scripts/1"]
+        self.assertIn("Front.fmp12/scripts/2 (step 1)", entry["calls"])
+        self.assertNotIn("(step 1)", entry["external"])
+        self.assertIn("MBS (step 8)", entry["external"])
+
     def test_fields_with_only_a_name(self):
         long_name = "Portal Detail::" + "q" * 170  # printed on a `|` line
         for key, name in (("1", "Invoices::number"), ("2", "Customers::name"), ("4", long_name)):
