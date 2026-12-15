@@ -1267,11 +1267,6 @@ def path_entries(value):
     return [p.strip() for p in _PATH_ENTRY_START.split(value or "") if p.strip()]
 
 
-def split_path_list(value):
-    """path_entries(), with the variables that end an entry split from it."""
-    return [part for entry in path_entries(value) for part in _LAST_VARIABLES.split(entry)]
-
-
 def reference_paths(fr):
     """The paths of a <FileReference>, in the order FileMaker tries them.
 

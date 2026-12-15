@@ -795,7 +795,7 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
 
     def test_pathList_entries_split_without_breaking_spaced_names(self):
         self.assertEqual(
-            parse_ddr.split_path_list("file:My Data fmnet:/*/My Data\nfilemac:/<volume>/x/Data.fmp12"),
+            parse_ddr.path_entries("file:My Data fmnet:/*/My Data\nfilemac:/<volume>/x/Data.fmp12"),
             ["file:My Data", "fmnet:/*/My Data", "filemac:/<volume>/x/Data.fmp12"])
         self.assertEqual(parse_ddr.path_target_name("fmnet:/*/My Data"), "My Data")
 
@@ -815,7 +815,7 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
         ]
         for value, target in shapes:
             with self.subTest(value=value):
-                self.assertEqual(parse_ddr.split_path_list(value), [value])
+                self.assertEqual(parse_ddr.path_entries(value), [value])
                 self.assertEqual(parse_ddr.path_target_name(value), target)
 
     def test_path_without_a_scheme_resolves_by_its_last_segment(self):
@@ -871,24 +871,31 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
 
     def test_multi_entry_pathList_keeps_spaced_names_and_drive_letters(self):
         value = "file:Name Name\nfmnet:/192.0.2.4/Name Name filewin:/C:/dir name/Name"
-        self.assertEqual(parse_ddr.split_path_list(value),
+        self.assertEqual(parse_ddr.path_entries(value),
                          ["file:Name Name", "fmnet:/192.0.2.4/Name Name", "filewin:/C:/dir name/Name"])
 
-    def test_a_variable_is_an_entry_of_its_own(self):
-        for value, paths in (("file:Back $$BackPath", ["file:Back", "$$BackPath"]),
-                             ("$BackPath file:Back", ["$BackPath", "file:Back"]),
-                             ("file:My Back $$A $$B", ["file:My Back", "$$A", "$$B"]),
-                             ("file:Back $$A fmnet:/example/Back", ["file:Back", "$$A", "fmnet:/example/Back"])):
+    def test_a_variable_at_the_end_of_an_entry_can_be_left_out_of_the_name(self):
+        for value, entries, names in (
+            ("file:Back $$BackPath", ["file:Back $$BackPath"], ["Back $$BackPath", "Back"]),
+            ("$BackPath file:Back", ["$BackPath", "file:Back"], ["Back"]),
+            ("file:My Back $$A $$B", ["file:My Back $$A $$B"], ["My Back $$A $$B", "My Back $$A", "My Back"]),
+            ("file:Back $$A fmnet:/example/Back", ["file:Back $$A", "fmnet:/example/Back"],
+             ["Back $$A", "Back", "Back"]),
+        ):
             with self.subTest(value=value):
-                self.assertEqual(parse_ddr.split_path_list(value), paths)
+                self.assertEqual(parse_ddr.path_entries(value), entries)
+                self.assertEqual([name for _, name in parse_ddr.path_targets(entries)], names)
 
-    def test_a_dollar_inside_a_path_does_not_split_it(self):
-        for value in ("file:Back $Archive.fmp12", "file:$$Folder/Back", "file:Cost $5 List",
-                      "file:Back $Old Copy", "file:Back $$A $B.fmp12",
-                      'filewin:/C:/"Space $Team"/Back.fmp12', 'filewin:/C:/"A $B $C"/Back.fmp12'):
-            with self.subTest(value=value):
-                self.assertEqual(parse_ddr.split_path_list(value), [value])
-                self.assertEqual(parse_ddr.split_path_list(value + " $$BackPath"), [value, "$$BackPath"])
+    def test_a_dollar_inside_a_path_stays_in_the_name(self):
+        for value, name in (("file:Back $Archive.fmp12", "Back $Archive.fmp12"), ("file:$$Folder/Back", "Back"),
+                            ("file:Cost $5 List", "Cost $5 List"), ("file:Back $Old Copy", "Back $Old Copy"),
+                            ("file:Back $$A $B.fmp12", "Back $$A $B.fmp12"),
+                            ('filewin:/C:/"Space $Team"/Back.fmp12', "Back.fmp12"),
+                            ('filewin:/C:/"A $B $C"/Back.fmp12', "Back.fmp12")):
+            for entry, names in ((value, [name]), (f"{value} $$BackPath", [f"{name} $$BackPath", name])):
+                with self.subTest(entry=entry):
+                    self.assertEqual(parse_ddr.path_entries(entry), [entry])
+                    self.assertEqual(list(parse_ddr.path_targets([entry])), [(entry, n) for n in names])
 
     def test_a_path_list_never_resolves_through_a_variable(self):
         for value, files, expected in (
