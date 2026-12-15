@@ -132,7 +132,8 @@ class PrefillTests(unittest.TestCase):
         lines = ["   1    Perform Script on Server with Callback [ … ]",
                  '        Script id=7 name="Say "hi" in=x now" in=Back.fmp12',
                  "        Script id=8 ref=external"]
-        calls = prefill.step_calls(prefill.script_steps(lines)[0])
+        step = prefill.script_steps(lines)[0]
+        calls = prefill.step_calls(step, step["options"])
         self.assertEqual([(c["id"], c["name"], c["in"], c["ref"]) for c in calls],
                          [("7", 'Say "hi" in=x now', "Back.fmp12", ""), ("8", "", "", "external")])
 
@@ -197,35 +198,52 @@ class PrefillVariantTests(unittest.TestCase):
         self.assertNotIn("(step 1)", entry["calls"])
         self.assertIn("step 1: the end of the step text is not clear; read the step for calls", entry["check"])
 
-    def test_a_comment_that_ends_in_a_bracket_is_no_sure_end(self):
+    def test_only_a_balanced_bracket_ends_the_step_text(self):
         unclear = "step 1: the end of the step text is not clear; read the step for calls"
         note = "Perform Script [ “Shared Name”; Parameter: 1 // note ]"
-        real = "Front.fmp12/scripts/2 (step 1)"
-        for rest, kept in (
-            ("", True),
-            ('\n[ "first line\nScript id=5 name=Orphan\nlast line" ]', True),  # a second group
-            ('\n& "first line\nScript id=5 name=Orphan\ntruncated', False),
-            ("\nScript id=5 name=Orphan", False),
+        fake = "Script id=5 name=Orphan"
+        for rest, balanced in (
+            (f'\n& "{fake}\n{fake}\n" ]', True),
+            (f"\n[ 1 ]\n{fake}\n& $x ]", True),
+            (f'\n[ "first line\n{fake}\nlast line" ]', True),  # a second group
+            ("", False),
+            (f"\n{fake}", False),
             ('\nScript id=5 name="Shared Name"', False),
-            ("\n[ 1 ]\nScript id=5 name=Orphan\n& $x ]", False),
+            (f'\n& "first line\n{fake}\ntruncated', False),
+            (f'\n& "first line\n  {fake}\ntruncated', False),
         ):
             with self.subTest(rest=rest):
                 self.setUp()
                 self.steps(1)[0].find("StepText").text = note + rest
                 scripts = self.build()["scripts"]
                 entry = scripts["Front.fmp12/scripts/1"]
-                (self.assertIn if kept else self.assertNotIn)(real, entry["calls"])
-                self.assertEqual(unclear in entry["check"], bool(rest))
+                self.assertEqual("Front.fmp12/scripts/2 (step 1)" in entry["calls"], balanced)
+                self.assertEqual(unclear not in entry["check"], balanced)
                 self.assertNotIn("scripts/5", entry["calls"])
                 self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
 
+    def test_a_balanced_callback_text_with_a_comment_keeps_both_calls(self):
+        step = self.steps(1)[0]
+        step.set("name", "Perform Script on Server with Callback")
+        step.find("StepText").text = ("Perform Script on Server with Callback [ “Shared Name”; "
+                                      "Parameter: 1 // note ]\n + 2; Callback: “Tick” ]")
+        ET.SubElement(step, "Script", {"id": "3", "name": "Tick"})
+        entry = self.build()["scripts"]["Front.fmp12/scripts/1"]
+        self.assertEqual([line for line in entry["calls"].split("\n") if line.endswith("(step 1)")],
+                         ["Front.fmp12/scripts/2 (step 1)", "Front.fmp12/scripts/3 (step 1)"])
+        self.assertNotIn("step 1:", "\n".join(entry["check"]))
+
     def test_a_cut_text_of_a_step_that_calls_nothing(self):
-        step = self.steps(1, "Set Variable")[0]
-        step.find("StepText").text = "Set Variable [ $a; Value:1 // note ]\nScript id=5 name=Orphan"
-        scripts = self.build()["scripts"]
-        self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
-        self.assertIn("step 6: the end of the step text is not clear; read the step for calls",
-                      scripts["Front.fmp12/scripts/1"]["check"])
+        for rest in ("\nScript id=5 name=Orphan", '\n& "a\n  Script id=5 name=Orphan\ntruncated'):
+            with self.subTest(rest=rest):
+                self.setUp()
+                step = self.steps(1, "Set Variable")[0]
+                step.find("StepText").text = f"Set Variable [ $a; Value:1 // note ]{rest}"
+                scripts = self.build()["scripts"]
+                self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
+                self.assertNotIn("scripts/5", scripts["Front.fmp12/scripts/1"]["calls"])
+                self.assertIn("step 6: the end of the step text is not clear; read the step for calls",
+                              scripts["Front.fmp12/scripts/1"]["check"])
 
     def test_escaped_quotes_and_block_comments_in_a_step_text(self):
         self.steps(1)[0].find("StepText").text = (

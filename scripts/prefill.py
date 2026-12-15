@@ -91,43 +91,36 @@ def cell(lines, empty="none"):
 
 
 def text_lines(lines):
-    """(how many of a step's lines are its step text, whether that is sure). The rest of a text
-    that runs over several lines has the indent of the option lines under the step, so only the
-    brackets tell: the text is `<name> [ ... ]`, and some steps add `[ ... ]` lines.
+    """How many of a step's lines are its step text, or None when no bracket shows the end. The
+    rest of a text that runs over several lines has the indent of the records under the step,
+    so only the brackets tell: the text is `<name> [ ... ]`, and some steps add `[ ... ]` lines.
 
-    A calculation that ends in a // comment takes the last bracket into the comment, so a
-    comment that ends in ` ]` may or may not end the text. After one, the rest is read as
-    records only when it holds no script, or one script that the text names. If not, the count
-    is None."""
+    The end is the `]` that balances the text; one in a string or comment does not count. A
+    text whose last `]` is inside a // comment has no such end. Only when the whole does not
+    balance is a `[ ... ]` line after that comment read as a group with its own brackets."""
     if "[" not in lines[0] and not "".join(lines[1:2]).startswith("[ "):
-        return 1, True
-    text, depth, end, sure = "\n".join(lines), 0, None, True
-    for m in STEP_TOKEN.finditer(text):
-        token, after = m.group(), text[m.end():m.end() + 3]
-        line = text.count("\n", 0, m.end())
-        if token == "[":
-            depth += 1
-        elif token == "]":
-            depth = max(depth - 1, 0)
-            if not depth and after[:1] in ("", "\n") and after != "\n[ ":
-                end = line + 1
-                break
-        elif token.startswith("//") and token.endswith(" ]") and not lines[line].startswith("|"):
-            end, sure = line + 1, False
-            if after == "\n[ ":
-                depth = 0
-    if not sure:
-        scripts = [m for m in map(SCRIPT.fullmatch, lines[end:]) if m]
-        if len(scripts) > 1 or any(f"“{unquote(m.group(2))}”" not in "\n".join(lines[:end])
-                                   for m in scripts):
-            end = None
-    return end, sure and end is not None
+        return 1
+    text, starts = "\n".join(lines), [0]
+    for start in starts:  # grows below
+        depth = 0
+        for m in STEP_TOKEN.finditer(text, start):
+            token, after = m.group(), text[m.end():m.end() + 3]
+            if token == "[":
+                depth += 1
+            elif token == "]":
+                depth -= 1
+                if not depth and after[:1] in ("", "\n") and after != "\n[ ":
+                    return text.count("\n", 0, m.end()) + 1
+            elif token.startswith("//") and token.endswith(" ]") and after == "\n[ " \
+                    and m.end() + 1 not in starts:
+                starts.append(m.end() + 1)
+    return None
 
 
 def script_steps(lines):
-    """[{n, on, name, text, options, sure}] for the body of a script object file. `text` is the
-    whole step text and `options` are the lines under it. When the two cannot be told apart,
-    every line is in `text`, so none is read as a record."""
+    """[{n, on, name, text, options, clear}] for the body of a script object file. `text` is the
+    whole step text and `options` are the lines under it. When `clear` is False the two cannot
+    be told apart: every line is in `text`, so none is read as a record."""
     steps = []
     for line in lines:
         m = STEP.fullmatch(line)
@@ -138,7 +131,8 @@ def script_steps(lines):
     for step in steps:
         held = step.pop("lines")
         # A comment step has no records, and its text has no brackets to count.
-        count, step["sure"] = (None, True) if held[0].startswith("#") else text_lines(held)
+        count = None if held[0].startswith("#") else text_lines(held)
+        step["clear"] = count is not None
         step["text"] = "\n".join(held[:count])
         step["options"] = held[count:] if count else []
         step["name"] = re.split(r" ?\[", held[0], maxsplit=1)[0].strip()
@@ -213,11 +207,11 @@ class CallReader:
                 "source": self.source, "paths": self.paths}
 
 
-def step_calls(step):
-    """The calls of one step. Perform Script on Server with Callback has two. Install OnTimer
-    Script with script id 0 stops the timer: it calls nothing."""
+def step_calls(step, lines):
+    """The calls of one step in `lines`. Perform Script on Server with Callback has two. Install
+    OnTimer Script with script id 0 stops the timer: it calls nothing."""
     reader = CallReader()
-    calls = [reader.read(line, above) for line, above in tree(step["options"])]
+    calls = [reader.read(line, above) for line, above in tree(lines)]
     return [call for call in calls if call
             and not (step["name"] == "Install OnTimer Script" and call["id"] == "0")]
 
@@ -358,9 +352,8 @@ def build(objects):
         for step in steps:
             if step["text"].startswith("#"):
                 continue  # a comment step
-            calls, dead = step_calls(step), step["dead"]
-            if not step["sure"] and dead != "disabled" \
-                    and any(SCRIPT.fullmatch(line.strip()) for line in step["text"].split("\n")):
+            calls, dead = step_calls(step, step["options"]), step["dead"]
+            if not step["clear"] and dead != "disabled" and step_calls(step, step["text"].split("\n")):
                 entry["check"].append(f"step {step['n']}: the end of the step text is not clear; "
                                       "read the step for calls")
             for call in calls:
