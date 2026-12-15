@@ -5,7 +5,7 @@
 ![migrate-filemaker: from a FileMaker DDR to a verified, documented rebuild plan](assets/banner.png)
 
 ![status](https://img.shields.io/badge/status-active%20development-orange)
-![tests](https://img.shields.io/badge/tests-217%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-231%20passing-brightgreen)
 ![python](https://img.shields.io/badge/python-3%20%C2%B7%20stdlib%20only-3776AB)
 ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 
@@ -70,6 +70,7 @@ DDR の元データは git に入れません。分解したオブジェクト (
 ```bash
 python3 scripts/explode_ddr.py RAW_DIR OBJECTS_DIR            # DDR XML -> オブジェクトファイル
 python3 scripts/catalog_contract.py snapshot|verify ...       # エクスプローラーの網羅チェック
+python3 scripts/prefill.py OBJECTS_DIR --output PREFILL_JSON  # エクスプローラー用の機械的な列の下書き
 python3 scripts/parse_ddr.py filemaker-source/ddr migration/specs   # DDR XML -> JSON (任意)
 python3 scripts/leak_scan.py --staged                         # コミットの前に、リポジトリのルートで実行
 ```
@@ -78,7 +79,7 @@ python3 scripts/leak_scan.py --staged                         # コミットの�
 
 ## リポジトリ構成
 
-- `scripts/`: 抽出スクリプト、網羅チェック、漏えいスキャン
+- `scripts/`: 抽出スクリプト、網羅チェック、エクスプローラー用の下書き、漏えいスキャン
 - `workflows/`: エクスプローラーごとのガイド。何を読み、何を記録するか
 - `templates/`: 移行文書のテンプレート
 - `reference/`: DDR の形式、FileMaker の概念、移行パターン

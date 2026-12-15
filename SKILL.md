@@ -79,7 +79,8 @@ python3 "$SKILL_DIR/scripts/catalog_contract.py" assign --agents 20 --output "$O
 - `assign` has no line limit. It prints the lines of each agent; run it with more or fewer `--agents` when the shares do not suit you.
 - One `--output` folder holds one assignment. `assign` stops when the folder holds another one. Use another folder, or `--force` to delete the old agent TSVs, but not while agents work from them. It never deletes or replaces a file that `assign` did not write.
 - Each agent proves its own share with `verify --assignment <its tsv>` before it reports. This checks the agent's batches of every catalog in the TSV.
-- An agent may use a helper script to pre-fill mechanical columns (counts, callers, census lines). It still reads each object and writes the meaning, purpose and target columns itself.
+- Before you start the agents, run `python3 "$SKILL_DIR/scripts/prefill.py" "$OUT_DIR/objects" --output "$OUT_DIR/explorers/prefill.json"` once. It works out `calls`, `callers` and `external` for every script, and the portal and lookup occurrences of every layout. The script and graph workflows say how to use it. It writes no CSV, and it never replaces another result without `--force`.
+- An agent may use a helper script of its own for other mechanical columns (counts, census lines). Keep its output in a folder of that agent, so that agents do not overwrite each other's files. The agent still reads each object and writes the meaning, purpose and target columns itself.
 - Ask each agent to report skill problems it hit. Fix the workflow before the next run, not during one: a changed object file changes its hash and voids its row.
 
 ## Step 4: Discovery questions

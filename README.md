@@ -5,7 +5,7 @@ English | [日本語](README.ja.md)
 ![migrate-filemaker: from a FileMaker DDR to a verified, documented rebuild plan](assets/banner.png)
 
 ![status](https://img.shields.io/badge/status-active%20development-orange)
-![tests](https://img.shields.io/badge/tests-217%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-231%20passing-brightgreen)
 ![python](https://img.shields.io/badge/python-3%20%C2%B7%20stdlib%20only-3776AB)
 ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 
@@ -68,6 +68,7 @@ Each calculation also gets a `refs:` line, such as `refs: Invoices::total#14, cf
 ```bash
 python3 scripts/explode_ddr.py RAW_DIR OBJECTS_DIR            # DDR XML -> object files
 python3 scripts/catalog_contract.py snapshot|verify ...       # explorer coverage
+python3 scripts/prefill.py OBJECTS_DIR --output PREFILL_JSON  # mechanical cells for the explorers
 python3 scripts/parse_ddr.py filemaker-source/ddr migration/specs   # DDR XML -> JSON, optional
 python3 scripts/leak_scan.py --staged                         # before each commit, from the repo root
 ```
@@ -76,7 +77,7 @@ python3 scripts/leak_scan.py --staged                         # before each comm
 
 ## Repo layout
 
-- `scripts/`: the extractor, the coverage check and the leak scan
+- `scripts/`: the extractor, the coverage check, the explorer prefill and the leak scan
 - `workflows/`: one guide per explorer: what to read and what to record
 - `templates/`: the migration documents
 - `reference/`: the DDR format, FileMaker concepts, translation patterns
