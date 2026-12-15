@@ -664,8 +664,8 @@ Evidence: the `FileReference` entries in the real multi-file DDR sets all use th
 Both scripts match an entry to the files of the DDR set in the same way:
 
 1. The whole entry, as a file name: `file:Back $Archive.fmp12` is the file `Back $Archive.fmp12`.
-2. If no file has that name and the entry ends in a variable after a space, the part before the variable: `file:Back $$BackPath` is `Back.fmp12`.
-3. An entry that is only a variable (`$$BackPath`, `file:$$BackPath`) matches no file, because the DDR does not say what it holds.
+2. If no file has that name and the entry ends in a variable after a space, the part before that variable, and so on, one variable at a time. So the longest name wins: `file:Back $$Archive $$Fallback` is `Back $$Archive.fmp12` when the set has that file, else `Back.fmp12`.
+3. An entry that is only variables (`$$BackPath`, `file:$$BackPath`, `$$A $$B`) matches no file, because the DDR does not say what they hold.
 4. When no entry matches, the target is unresolved (`ref=external` in the object files).
 
 Line breaks and separate `Path` elements always end an entry. A target found through a list with a variable is inferred, not certain. The DDR cannot show these two cases:

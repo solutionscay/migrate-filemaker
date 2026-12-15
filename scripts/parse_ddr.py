@@ -1251,9 +1251,9 @@ class DDRFile:
 
 # Each pathList entry starts with a scheme: file:, fmnet:, filemac:, filewin:...
 _PATH_ENTRY_START = re.compile(r"[\r\n]+|\s+(?=[A-Za-z][A-Za-z0-9]*:)")
-# A variable that holds a path ($$BackPath), and the white space before those that end an entry.
-_VARIABLE = re.compile(r"\$\$?[^\W\d]\w*")
-_LAST_VARIABLES = re.compile(rf"\s+(?={_VARIABLE.pattern}(?:\s+{_VARIABLE.pattern})*\Z)")
+# Variables that hold a path ($$BackPath), and the white space before each that ends an entry.
+_VARIABLES = re.compile(r"\$\$?[^\W\d]\w*(?:\s+\$\$?[^\W\d]\w*)*")
+_LAST_VARIABLES = re.compile(rf"\s+(?={_VARIABLES.pattern}\Z)")
 _PATH_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9]*:")
 
 
@@ -1300,12 +1300,13 @@ def path_target_name(path):
 
 def path_targets(paths):
     """(entry, file name) for each file that an entry can mean, in try order: the whole
-    entry, then the part before its last variables. A variable alone names no file,
-    because the DDR does not say what it holds."""
+    entry, then without its last variable, and so on. Variables alone name no file,
+    because the DDR does not say what they hold."""
     for path in paths or []:
-        for part in dict.fromkeys((path, split_path_list(path)[0])):
-            name = path_target_name(part)
-            if not _VARIABLE.fullmatch(name):
+        cuts = [m.start() for m in _LAST_VARIABLES.finditer(path)]
+        for end in [len(path), *reversed(cuts)]:
+            name = path_target_name(path[:end])
+            if name and not _VARIABLES.fullmatch(name):
                 yield path, name
 
 

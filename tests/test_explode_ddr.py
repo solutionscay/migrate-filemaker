@@ -494,6 +494,8 @@ class DataSourceVariableTest(unittest.TestCase):
             ("file:Back $Archive.fmp12", ["Back", "Back $Archive"], "in=Back_Archive.fmp12"),
             ("file:Back $Archive.fmp12", ["Back"], "ref=external"),
             ("file:Back $$Old", ["Back", "Back $$Old"], "in=Back_Old.fmp12"),
+            ("file:Back $$Old $$BackPath", ["Back", "Back $$Old"], "in=Back_Old.fmp12"),
+            ("file:Back $$Old $$BackPath", ["Back $$Old"], "in=Back_Old.fmp12"),
             ("file:Absent $$BackPath", ["$$BackPath"], "ref=external"),
             ("file:Back $$BackPath", ["Back", "$$BackPath"], "in=Back.fmp12"),
             ("file:Back&#10;$$Old", ["Back", "Back $$Old"], "in=Back.fmp12"),

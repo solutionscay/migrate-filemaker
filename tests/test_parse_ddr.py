@@ -905,7 +905,11 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
             ("file:Back $Archive.fmp12", ["Back"], None),
             ("file:Back $$Old", ["Back", "Back $$Old"], "Back $$Old"),
             ("file:Back $$A $$B", ["Back", "Back $$A $$B"], "Back $$A $$B"),
-            ("file:Back $$A $$B", ["Back", "$$A", "$$B"], "Back"),
+            ("file:Back $$A $$B", ["Back", "Back $$A"], "Back $$A"),
+            ("file:Back $$A $$B", ["Back $$A"], "Back $$A"),
+            ("file:Back $$A $$B", ["Back", "$$A", "$$B", "$$A $$B"], "Back"),
+            ("$$A $$B", ["$$A", "$$B", "$$A $$B"], None),
+            ("file:$$A $$B", ["$$A", "$$B", "$$A $$B"], None),
             # A line break ends an entry: the two lines are never one name.
             ("file:Back\n$$Old", ["Back", "Back $$Old"], "Back"),
             ("file:Back\n$$Old", ["Back $$Old"], None),
@@ -914,6 +918,7 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
                 ui = _StubFile("UI.fmp12", [{"name": "X", "paths": parse_ddr.path_entries(value)}])
                 m = parse_ddr.DDRMerger([ui, *(_StubFile(f"{name}.fmp12") for name in files)])
                 self.assertEqual(m._resolve_external_ref("UI.fmp12", "X"), expected and f"{expected}.fmp12")
+        self.assertEqual(list(parse_ddr.path_targets([""])), [])
 
     def test_alias_resolves_through_its_path(self):
         ui = _StubFile("UI.fmp12", [{"name": "Backend", "paths": ["file:Data"]}])
