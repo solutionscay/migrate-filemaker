@@ -469,6 +469,7 @@ class GuidanceRegressionTests(unittest.TestCase):
                 "Authentication is not authorization",
                 "current year/date",
             ],
+            "templates/01_discovery_answers.md": ["| Default assumed | Who can decide | Increment that waits |"],
             "templates/03_migration_plan.md": [
                 "Per-column null/distinct/min/max/length/domain",
                 "Stable-value hashes",
