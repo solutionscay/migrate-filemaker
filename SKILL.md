@@ -103,6 +103,8 @@ Write each artifact from its template, citing object files as evidence. Cite an 
 
 Write them in this order. Each one builds on the ones above it. `07` owns the business rules and `08` owns the authorization policies; the other artifacts cite their rule and policy ids and do not restate them. Where a decision rests on a discovery answer, cite its `D-` id.
 
+Carry the cascade deletes into the rules: a rule in `07` for any delete of a parent whose relationship has `cascade_delete` names the child records it deletes. The template says how to find them.
+
 Some links point forward: `07` names the policy that guards each operation, and `04` and `05` make stack choices that `02` confirms. Write each artifact with the ids it can know, then make one reconcile pass after `03`: fill forward ids, and make every cited id, table and column exist in the artifact that owns it.
 
 Shared conventions, so artifacts written by different agents line up:
