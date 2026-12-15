@@ -1222,6 +1222,10 @@ class SpecRedactionTest(unittest.TestCase):
         for name in self.plain:
             self.assertEqual(resolution(self.planted[name]), resolution(self.plain[name]), name)
 
+    def test_explode_ddr_shares_the_implementation(self):
+        import explode_ddr
+        self.assertIs(explode_ddr.redact, parse_ddr.redact)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

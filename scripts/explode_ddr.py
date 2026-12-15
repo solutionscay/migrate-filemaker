@@ -38,7 +38,8 @@ from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from parse_ddr import (  # noqa: E402
-    _strip_fm_extension, find_ddr_reports, parse_xml, path_target_name, reference_paths,
+    USER, _strip_fm_extension, find_ddr_reports, parse_xml, path_target_name, redact,
+    reference_paths,
 )
 
 # Subtrees the generic walk does not print. Each is either presentation or read by a
@@ -704,27 +705,6 @@ class Renderer:
             for ln in tlines:
                 lines.append(f"{pad}  | {ln}")
         return lines + sub
-
-
-# A home folder in a path. Group 1 is the home root, kept as it is; the name after it
-# becomes <user>. POSIX roots: /Users/, /home/ (also under /Volumes/<volume>/ and in
-# filemac:/<volume>/Users/) and the URL-encoded %2FUsers%2F; a name there has no white
-# space. Windows roots: C:\Users\ and filewin:/C:/Users/; a profile name may hold spaces
-# when a separator follows it. Shared folders that name no person are kept.
-_KEEP = r'(?!(?:Shared|Public|Default|All Users)(?:[/\\"\s]|%2F|$))'
-_HOME = (
-    re.compile(r'(?i)(\b[A-Z]:[\\/]Users[\\/])' + _KEEP +
-               r'(?:[^/\\\n"<>:|*?]{1,64}?(?=[\\/])|[^/\\\s"<>:|*?]+)'),
-    re.compile(r'(?i)((?:/|%2F)(?:Users|home)(?:/|%2F))' + _KEEP + r'[^/\\\s"<>%]+'),
-)
-USER = "<user>"
-
-
-def redact(text):
-    """Replace the home folder name in every path in text with <user>."""
-    for pattern in _HOME:
-        text = pattern.sub(lambda m: m.group(1) + USER, text)
-    return text
 
 
 class Exploder:
