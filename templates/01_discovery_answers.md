@@ -12,15 +12,15 @@ Use these labels throughout: `source fact` (cite the object file), `stakeholder 
 
 Give every answer an ID (`D-01`, `D-02`, ...). Artifacts `02`-`08` cite these IDs where a decision rests on an answer.
 
-When the answer is "I don't know", label it `unavailable` and record the default the plan assumes, who can decide, and which increment waits on the decision.
+When the answer is "I don't know", label it `unavailable` and record the default the plan assumes, who can decide, and which increment waits on the decision. The table below has a column for each. When a question in a later section gets this answer, add a row for it to the table below, with the same ID.
 
 ## Questions from the objects
 
-| ID | Question | Raised by (object file / catalog row) | What the answer changes | Answer | Label |
-|---|---|---|---|---|---|
-|  |  |  |  |  |  |
+| ID | Question | Raised by (object file / catalog row) | What the answer changes | Answer | Label | Default assumed | Who can decide | Increment that waits |
+|---|---|---|---|---|---|---|---|---|
+|  |  |  |  |  |  |  |  |  |
 
-Fill this from the catalogs: every `open_question`, every `drop-candidate` and `unresolved` target, every `none found` caller or user, every unused table occurrence, and every row of `objects/unresolved.tsv`. Group questions that one answer settles. Rank by what the answer changes in the plan, highest first. Do not cap the list.
+Fill this from the signals that Step 4 of `SKILL.md` lists. Group questions that one answer settles. Rank by what the answer changes in the plan, highest first. Do not cap the list.
 
 ## Goals and scope
 

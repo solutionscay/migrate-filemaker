@@ -83,7 +83,17 @@ python3 "$SKILL_DIR/scripts/catalog_contract.py" assign --agents 20 --output "$O
 
 Write `01_discovery_answers.md` from [templates/01_discovery_answers.md](templates/01_discovery_answers.md). Ask only what the objects cannot tell: goals, scope, users, identity provider, data volume, integrations, and which behaviors to keep, change, or drop. With no one to answer, list the questions and continue.
 
-Start with the questions the catalogs raise. Collect every `open_question`, every `drop-candidate` and `unresolved` target, every `callers`, `used_by` or `installed_by` of `none found`, every graph `use` of `unused`, and every row of `objects/unresolved.tsv`. A large solution raises thousands of these signals. Group them into questions that one answer settles ("are the layouts with no caller still used?"), and keep the full list as `01_discovery_signals.tsv`. Rank the questions by what the answer changes in the plan. Do not cap the list; the owner answers from the top and can stop at any point.
+Start with the questions the catalogs raise. Collect exactly these signals:
+
+- Every `open_question` with a question or note in it.
+- Every `drop-candidate` and every `unresolved`, in any column (`target`, `owner`, `target_role`, `base_table` and others).
+- Every `callers`, `used_by` or `installed_by` that starts with `none found`.
+- Every graph `use` of `unused`. `chain` is a use: do not ask whether to drop it.
+- Every graph `fk_candidate` of `needs-profile`. Ask one data-profile question for all of them.
+- Every `auto-serial` in a table's `logic`. Ask once for the solution whether serial numbering is on.
+- Every row of `objects/unresolved.tsv`.
+
+A large solution raises thousands of these signals. Group them into questions that one answer settles ("are the layouts with no caller still used?"), and keep the full list as `01_discovery_signals.tsv`. Rank the questions by what the answer changes in the plan. Do not cap the list; the owner answers from the top and can stop at any point.
 
 Give every answer an ID (`D-01`, `D-02`, ...). When an answer is "I don't know", record the default you assume, who can decide, and which increment waits on it.
 

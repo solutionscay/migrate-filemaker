@@ -430,6 +430,9 @@ class GuidanceRegressionTests(unittest.TestCase):
 
     def test_all_audit_remediations_remain_explicit(self):
         required = {
+            "SKILL.md": [
+                "Every graph `fk_candidate` of `needs-profile`", "Every `auto-serial` in a table's `logic`",
+            ],
             "workflows/fm-script-explorer.md": [
                 "--kind scripts", "Choose by effect, not by name or folder",
                 "prints `ref=external` and no `in=`", "drop hits on `Script id=` lines",
@@ -440,7 +443,10 @@ class GuidanceRegressionTests(unittest.TestCase):
                 "--kind layouts", "HideCondition", "ConditionalFormatting", "ToolTip", "FilterCalc",
                 "It does not grant access",
             ],
-            "workflows/fm-graph-explorer.md": ["--kind relationships", "fk_candidate"],
+            "workflows/fm-graph-explorer.md": [
+                "--kind relationships", "fk_candidate", "`chain`: the occurrence has no other use",
+                "`script-context`: named in a script step",
+            ],
             "workflows/fm-security-explorer.md": ["--kind privilege-sets", "--kind extended-privileges"],
             "reference/explorer-contract.md": [
                 "Do not judge whether the client's logic is correct", "`<file-dir>` is the file's folder",
@@ -466,6 +472,7 @@ class GuidanceRegressionTests(unittest.TestCase):
                 "Authentication is not authorization",
                 "current year/date",
             ],
+            "templates/01_discovery_answers.md": ["| Default assumed | Who can decide | Increment that waits |"],
             "templates/03_migration_plan.md": [
                 "Per-column null/distinct/min/max/length/domain",
                 "Stable-value hashes",
