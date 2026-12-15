@@ -4,12 +4,16 @@ Every explorer works the same way. The unit of review is one object file. Every 
 
 ## Paths
 
+Run every command from the root of the migration repository, with the settings in SKILL.md (`RAW_DIR=filemaker-source/ddr`, `OUT_DIR=migration`). Every path below is then relative to that root:
+
 ```bash
 OBJECTS="$OUT_DIR/objects"
-EXPLORER_DIR="$OUT_DIR/explorers/<name>"    # for example explorers/scripts
+EXPLORER_DIR="$OUT_DIR/explorers/<name>"    # for example migration/explorers/scripts
 CATALOG="$EXPLORER_DIR/catalog.json"
 CSV_ROOT="$EXPLORER_DIR/csv"
 ```
+
+`SKILL_DIR` is where the skill is installed on this machine. Never write its expanded value, or any absolute path, into a CSV, a catalog argument or a hand-off note.
 
 Keep only classification CSVs under `CSV_ROOT`. Put notes and drafts elsewhere.
 
@@ -20,7 +24,7 @@ python3 "$SKILL_DIR/scripts/catalog_contract.py" snapshot \
   --objects "$OBJECTS" --kind scripts --output "$CATALOG"
 ```
 
-Repeat `--kind` for an explorer that covers several kinds. A kind the solution does not have is noted and skipped. The catalog is a JSON object: `objects` (the objects folder path), `kinds`, `batch_size`, `batch_lines`, `count`, and `entries`, one entry per index row:
+Repeat `--kind` for an explorer that covers several kinds. A kind the solution does not have is noted and skipped. The catalog is a JSON object: `format_version` (3), `objects` (the objects folder, relative to the catalog's own folder, for example `../../objects`), `kinds`, `batch_size`, `batch_lines`, `count`, and `entries`, one entry per index row:
 
 - `source_id`: the object file path relative to `objects/` (`<file>/<kind>/<id>-<name>.txt`).
 - `source_hash`: the row's `sha256`.
@@ -31,6 +35,8 @@ A batch is the unit of parallel work. Give each agent whole batches. Two agents 
 
 If `snapshot` says the objects changed, move the old CSVs away, run it again with `--force`, and classify again. Do not carry rows forward.
 
+A format 2 catalog holds an absolute `objects` path, or one relative to the folder it was made in. `verify` still reads it that way. Run `snapshot` again without `--force`: when the entries and settings are the same, it rewrites the catalog as format 3 and the CSVs stay valid. It does the same for a catalog whose `objects` path is spelled another way or points to where a clone used to be.
+
 ## CSV rows
 
 Every CSV starts with these columns, copied from the catalog entry:
@@ -39,7 +45,7 @@ Every CSV starts with these columns, copied from the catalog entry:
 source_id,source_hash,kind,file,id,name,...explorer columns...
 ```
 
-Write CSVs with Python's `csv` module so quotes and newlines stay valid. A list cell (one line per field, rule or button) holds one item per line inside the quoted cell; write `none` when it has no items. Inside a line, `|` separates parts; put a name or label that contains `|` in double quotes. Use the explorer's enums exactly. Write free-text cells in the user's language. Keep column names, enum values, `none` and `unresolved` in English, and copy `source_id`, `source_hash`, names and ids verbatim. When the object file does not show something, write `unresolved` and put the question in `open_question`. Never fill a cell with a guess.
+Write CSVs with Python's `csv` module so quotes and newlines stay valid. A list cell (one line per field, rule or button) holds one item per line inside the quoted cell; write `none` when it has no items. Inside a line, `|` separates parts; put a name or label that contains `|` in double quotes. Use the explorer's enums exactly. Write free-text cells in the user's language. Keep column names, enum values, `none` and `unresolved` in English, and copy `source_id`, `source_hash`, names and ids verbatim. In a free-text cell, name another FileMaker file by its file name (`Data.fmp12`), not by its folder, volume or host path, and cite objects by their `objects/` path. When the object file does not show something, write `unresolved` and put the question in `open_question`. Never fill a cell with a guess.
 
 ## How to read an object
 
@@ -66,7 +72,7 @@ python3 "$SKILL_DIR/scripts/catalog_contract.py" verify \
 
 It fails on a missing object, an unknown object, a duplicate row, a changed hash, a row outside its `output_file`, a CSV without `source_id`/`source_hash`, and a catalog that no longer matches the current `index.tsv`. An artifact may say an explorer is complete only after this passes.
 
-With `--assignment <tsv>`, `verify` checks only the batches of the one `--catalog` you give. A TSV can hold batches from more than one catalog. Run `verify` once for each catalog in its `catalog` column:
+With `--assignment <tsv>`, `verify` checks only the batches of the one `--catalog` you give. A TSV can hold batches from more than one catalog. Run `verify` once for each catalog in its `catalog` column, from the same repository root that `assign` ran from:
 
 ```bash
 for c in $(tail -n +2 "$TSV" | cut -f1 | sort -u); do

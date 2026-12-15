@@ -431,6 +431,153 @@ class FixtureTest(unittest.TestCase):
             self.assertIn("Script id=9 name=Save ref=external", layout)
 
 
+
+# Planted machine details, built at run time so that this source names no home path.
+PLANTED = "".join(["plant", "ed", "person"])
+SPACED = PLANTED + " " + "".join(["sur", "name"])
+
+
+def posix(*parts):
+    return "/" + "/".join(parts)
+
+
+def windows(*parts):
+    return "\\".join(parts)
+
+
+def fixture_text():
+    """The mini fixture with a file options element, which it does not carry itself."""
+    with open(FIXTURE, encoding="utf-16") as fh:
+        text = fh.read()
+    assert text.count("</File>") == 1, "fixture changed; </File> is gone"
+    return text.replace("</File>", '<Options><OnOpen><Account name="fixture_account" />'
+                                   '</OnOpen></Options>\n</File>')
+
+
+def write_ddr(folder, text, name="Mini.xml"):
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, name), "w", encoding="utf-16") as fh:
+        fh.write(text)
+    return os.path.join(folder, name)
+
+
+def index_rows(out):
+    with open(os.path.join(out, "index.tsv"), encoding="utf-8") as fh:
+        return [line.split("\t") for line in fh.read().splitlines()[1:]]
+
+
+def read_text(out, name):
+    with open(os.path.join(out, name), encoding="utf-8") as fh:
+        return fh.read()
+
+
+class HostLineTest(unittest.TestCase):
+    """`# host:` holds the FileMaker file name, whatever the DDR's File path is."""
+
+    def host_line(self, path_attr):
+        text = fixture_text()
+        old = 'path="mini.example.test"'
+        self.assertIn(old, text, "fixture changed; File path attribute is gone")
+        text = text.replace(old, "" if path_attr is None else f'path="{path_attr}"')
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "out")
+            explode([write_ddr(os.path.join(tmp, "raw"), text)], out)
+            options = read_text(out, os.path.join("Mini.fmp12", "file", "0-options.txt"))
+        return [line for line in options.splitlines() if line.startswith("# host:")]
+
+    def test_every_path_form_gives_the_file_name(self):
+        for path_attr in (posix("Volumes", "Macintosh HD", "Users", PLANTED, "dir") + "/",
+                          "fm.example.test",
+                          windows("C:", "Users", SPACED, "dir") + "\\",
+                          "",
+                          None):
+            with self.subTest(path_attr=path_attr):
+                self.assertEqual(self.host_line(path_attr), ["# host: Mini.fmp12"])
+
+
+class HomeRedactionTest(unittest.TestCase):
+    """A home folder name in a copied FileMaker path becomes <user> in every output file,
+    before hashing, and resolution does not change."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        text = fixture_text()
+        mac = "filemac:" + posix("Macintosh HD", "Users", PLANTED, "Documents", "Inventory_Data.fmp12")
+        win = "filewin:" + posix("C:", "Users", SPACED, "Docs", "Inventory_Data.fmp12")
+        old_ds = 'pathList="file:Inventory_Data"'
+        old_step = '<Step enable="True" id="92" name="Set Field">'
+        assert old_ds in text and old_step in text, "fixture changed; injection points are gone"
+        text = text.replace(old_ds, f'pathList="file:Inventory_Data {mac} {win}"')
+        export = windows("C:", "Users", SPACED, "Desktop", "stock.csv")
+        linux = posix("home", PLANTED, "exports", "stock.csv")
+        done = posix("Users", "&lt;user&gt;", "kept.csv")
+        other = posix("srv", "data", "stock.csv")
+        steps = "".join(
+            f'<Step enable="True" id="{9 + n}0{n}" name="Comment"><StepText># {value}</StepText></Step>'
+            for n, value in enumerate((export, linux, done, other), 1))
+        text = text.replace(old_step, steps + old_step)
+        text = text.replace('path="mini.example.test"',
+                            'path="' + posix("Volumes", "Macintosh HD", "Users", PLANTED, "Shared DB") + '/"')
+        cls.plain = os.path.join(cls.tmp.name, "plain")
+        cls.out = os.path.join(cls.tmp.name, "out")
+        cls.plain_ex, _ = explode([write_ddr(os.path.join(cls.tmp.name, "plain_raw"), fixture_text())],
+                                  cls.plain)
+        cls.ex, cls.results = explode([write_ddr(os.path.join(cls.tmp.name, "raw"), text)], cls.out)
+        cls.files = read_all(cls.out)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_gates_pass(self):
+        for _src, raw, shown, uncovered in self.results:
+            self.assertEqual(raw, shown)
+            self.assertEqual(uncovered, [])
+
+    def test_no_home_folder_name_survives_in_any_output(self):
+        for root, _dirs, names in os.walk(self.out):
+            for name in names:
+                path = os.path.join(root, name)
+                self.assertNotIn(PLANTED.lower(), path.lower())
+                self.assertNotIn(PLANTED.lower(), read_text(root, name).lower(), path)
+
+    def test_paths_keep_their_root_and_the_rest(self):
+        joined = "\n".join(self.files.values())
+        self.assertIn("filemac:" + posix("Macintosh HD", "Users", "<user>", "Documents",
+                                         "Inventory_Data.fmp12"), joined)
+        self.assertIn("filewin:" + posix("C:", "Users", "<user>", "Docs", "Inventory_Data.fmp12"), joined)
+        self.assertIn(windows("C:", "Users", "<user>", "Desktop", "stock.csv"), joined)
+        self.assertIn(posix("home", "<user>", "exports", "stock.csv"), joined)
+        self.assertIn(posix("Users", "<user>", "kept.csv"), joined)
+        self.assertIn(posix("srv", "data", "stock.csv"), joined)
+
+    def test_hashes_and_line_counts_are_those_of_the_written_files(self):
+        import hashlib
+        for row in index_rows(self.out):
+            with open(os.path.join(self.out, row[5]), "rb") as fh:
+                data = fh.read()
+            self.assertEqual(row[6], hashlib.sha256(data).hexdigest(), row[5])
+            self.assertEqual(int(row[7]), data.count(b"\n"), row[5])
+
+    def test_resolution_and_unresolved_rows_do_not_change(self):
+        self.assertEqual(read_text(self.out, "unresolved.tsv"), read_text(self.plain, "unresolved.tsv"))
+        self.assertEqual([r[5] for r in index_rows(self.out)], [r[5] for r in index_rows(self.plain)])
+
+    def test_legend_documents_the_marker_and_the_host_line(self):
+        legend = read_text(self.out, "LEGEND.md")
+        self.assertIn("`<user>` in a path replaces the name of a home folder", legend)
+        self.assertIn("`# host:` in `file/0-options.txt` is the FileMaker file name", legend)
+
+    def test_redact_leaves_other_text_alone(self):
+        for value in ("Users and homes", posix("Users", "Shared", "x"), posix("Users", "<user>", "x"),
+                      "fmnet:/192.0.2.4/Data", "Get ( AccountName )"):
+            with self.subTest(value=value):
+                self.assertEqual(explode_ddr.redact(value), value)
+        self.assertEqual(explode_ddr.redact(posix("Users", PLANTED)), posix("Users", "<user>"))
+        self.assertEqual(explode_ddr.redact("file%3A%2FUsers%2F" + PLANTED + "%2Fx"),
+                         "file%3A%2FUsers%2F<user>%2Fx")
+
 class GapTest(unittest.TestCase):
     """Each class of gap the real-DDR hunt found, on a synthetic DDR."""
 

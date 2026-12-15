@@ -1,6 +1,6 @@
 # Security Explorer
 
-Kinds: `privilege-sets`, `accounts`, `extended-privileges`. One CSV row per object file. Follow [../reference/explorer-contract.md](../reference/explorer-contract.md).
+Kinds: `privilege-sets`, `accounts`, `extended-privileges`. One CSV row per object file. Follow [../reference/explorer-contract.md](../reference/explorer-contract.md) and run its commands from the migration repository root.
 
 ```bash
 python3 "$SKILL_DIR/scripts/catalog_contract.py" snapshot --objects "$OBJECTS" \
@@ -12,6 +12,7 @@ python3 "$SKILL_DIR/scripts/catalog_contract.py" snapshot --objects "$OBJECTS" \
 
 - A privilege-set file: the `PrivilegeSet` line (menu access, export, print, manage accounts, override validation, idle disconnect), then `Records`, `Layouts`, `ValueLists` and `Scripts`. With `value=Custom`, each `BaseTable` lists `Create`, `View`, `Edit`, `Delete` (with a `Calculation` when access is limited to some records) and `FieldAccess` (with per-field restrictions).
 - An account file: privilege set, status, `managedBy` (FileMaker or an external provider), password flags. The DDR has no password or hash.
+- Account names are often people's names or e-mail addresses. Keep them in the identity columns the catalog checks (`source_id`, `name`) and nowhere else: in `target_identity`, `open_question` and every other free-text cell, and in `08_auth_roles.md`, refer to an account by its category and its object file. These CSVs and the account object files are on the review list in SKILL.md before the repository is published.
 - An extended-privilege file: the keyword (`fmapp`, `fmwebdirect`, `fmrest`, `fmxml`, `fmphp`, `fmodbc`, `fmextscriptaccess`, `fmurlscript`, or a custom one) and the privilege sets that hold it.
 - Scripts that check access: `grep -rlE 'PrivilegeSetName|AccountName|AccountPrivilegeSetName|AccountExtendedPrivileges' "$OBJECTS"`.
 

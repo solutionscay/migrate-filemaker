@@ -3,7 +3,7 @@
 --
 -- Evidence:
 --   source implementation(s): <ids>
---   objects: <path to objects/index.tsv>
+--   objects: objects/index.tsv
 --   source data profile: <artifact/hash>
 --   target database/version: <database/version>
 --   timezone/DST decision: <decision id>

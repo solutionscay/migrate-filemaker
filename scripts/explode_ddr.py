@@ -11,7 +11,10 @@ rendered generically, so a catalog this script has never heard of still lands on
 disk instead of vanishing.
 
 Only presentation is left out (CSS, fonts, character styles, theme definitions).
-Every value is written as the DDR has it.
+Every value is written as the DDR has it, with two exceptions that keep a machine's
+details out of the output: the home folder name in a path becomes <user> (see redact),
+and the file options' `host:` line holds the FileMaker file name, not the folder the
+file was open from.
 The run checks its own coverage and fails loudly when:
   - a <Calculation> was not shown (its text, or proof that the step text shows it);
   - an element, attribute or text class of the raw XML reached no object file and
@@ -35,7 +38,8 @@ from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from parse_ddr import (  # noqa: E402
-    _strip_fm_extension, find_ddr_reports, parse_xml, path_target_name, reference_paths,
+    USER, _strip_fm_extension, find_ddr_reports, parse_xml, path_target_name, redact,
+    reference_paths,
 )
 
 # Subtrees the generic walk does not print. Each is either presentation or read by a
@@ -714,6 +718,10 @@ class Exploder:
         self.bad_lines = []      # paths with a line break a reader would split differently
 
     def write(self, src, kind, oid, name, folder, xpath, header_extra, body):
+        # Redact before the name makes a file name and before the text is hashed and
+        # counted, so the index, the catalogs and verify agree with the files on disk.
+        # References were resolved before this point, so resolution does not change.
+        name, folder = redact(name), redact(folder)
         rel = os.path.join(self.r.cat.slug, kind, f"{oid}-{slug(name)}.txt")
         path = os.path.join(self.out, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -722,7 +730,7 @@ class Exploder:
             head.append(f"# folder: {folder}")
         head.append(f"# source: {xpath}")
         head += [f"# {one_line(h)}" for h in header_extra]
-        text = "\n".join(head + [""] + body) + "\n"
+        text = redact("\n".join(head + [""] + body) + "\n")
         if len(text.splitlines()) != text.count("\n"):
             self.bad_lines.append(rel)
         with open(path, "w", encoding="utf-8") as fh:
@@ -983,7 +991,9 @@ class Exploder:
                 elif tag == "LayoutCatalog":
                     self.layouts(src, c)
                 elif tag == "Options":
-                    extra = [f"host: {file_el.get('path')}",
+                    # File@path is the folder the file was open from on the developer's
+                    # machine. Write the file name only.
+                    extra = [f"host: {src}",
                              f"ddr: FileMaker {root.get('version')} {root.get('creationDate')}"]
                     self.write(src, "file", "0", "options", "", "Options", extra,
                                self.r.element(c, defn=True))
@@ -1014,11 +1024,11 @@ class Exploder:
         with open(os.path.join(self.out, "index.tsv"), "w", encoding="utf-8") as fh:
             fh.write("file\tkind\tid\tname\tfolder\tpath\tsha256\tlines\n")
             for row in sorted(self.rows, key=lambda r: (r[0], r[1], _num(r[2]))):
-                fh.write("\t".join(one_line(str(v)).replace("\t", " ") for v in row) + "\n")
+                fh.write(redact("\t".join(one_line(str(v)).replace("\t", " ") for v in row)) + "\n")
         with open(os.path.join(self.out, "unresolved.tsv"), "w", encoding="utf-8") as fh:
             fh.write("path\ttag\tid\tname\tstatus\n")
             for row in self.unresolved:
-                fh.write("\t".join(one_line(str(v)).replace("\t", " ") for v in row) + "\n")
+                fh.write(redact("\t".join(one_line(str(v)).replace("\t", " ") for v in row)) + "\n")
         self.write_legend()
 
     def write_legend(self):
@@ -1046,6 +1056,13 @@ class Exploder:
             "- In a script, a step option shows only its `refs:` line when the step text already",
             "  shows the calculation; otherwise the full calculation is printed under the option.",
             "- `¶` in a single-line value is a line break in the raw value.",
+            f"- `{USER}` in a path replaces the name of a home folder: `/Users/{USER}/...`,",
+            f"  `/home/{USER}/...`, `/Volumes/<volume>/Users/{USER}/...`, `filemac:/<volume>/Users/{USER}/...`,",
+            f"  `filewin:/C:/Users/{USER}/...`, `C:\\Users\\{USER}\\...`. The rest of the path is kept.",
+            "  References were resolved before the change, so resolution is the same; the hashes",
+            "  and line counts in index.tsv are those of the changed files.",
+            "- `# host:` in `file/0-options.txt` is the FileMaker file name. The DDR's `File path`",
+            "  (the folder the file was open from when the DDR was made) is not written.",
             "- `<Field Missing>`, `<Table Missing>`, `<File Missing>`, `<Function Missing>`,",
             "  `<unknown>` are FileMaker's own markers in the DDR for a deleted target. See References.",
             "- `Field: TO::name#id rep=r/max` on a layout field gives the field id from DDRInfo.",
@@ -1179,7 +1196,7 @@ class Exploder:
                 out.append(f"- {len(rest)} more values, {sum(n for _, n in rest)} uses")
             out.append("")
         with open(os.path.join(self.out, "LEGEND.md"), "w", encoding="utf-8") as fh:
-            fh.write("\n".join(out))
+            fh.write(redact("\n".join(out)))
 
 
 def _char(code):

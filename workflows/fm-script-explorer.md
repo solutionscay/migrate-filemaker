@@ -1,6 +1,6 @@
 # Script Explorer
 
-Kinds: `scripts`. One CSV row per script file. Follow [../reference/explorer-contract.md](../reference/explorer-contract.md); read [../reference/script-translation-patterns.md](../reference/script-translation-patterns.md) for step meanings.
+Kinds: `scripts`. One CSV row per script file. Follow [../reference/explorer-contract.md](../reference/explorer-contract.md) and run its commands from the migration repository root; read [../reference/script-translation-patterns.md](../reference/script-translation-patterns.md) for step meanings.
 
 ```bash
 python3 "$SKILL_DIR/scripts/catalog_contract.py" snapshot \

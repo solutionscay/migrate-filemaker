@@ -2,6 +2,6 @@
 __pycache__/
 *.pyc
 
-# DDR library: client data, never committed
+# DDR library: the raw DDR stays out of git
 ddr/*
 !ddr/README.md

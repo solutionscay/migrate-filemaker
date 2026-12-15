@@ -15,7 +15,7 @@ Overall readiness: <!-- inventory-only / behavior-ready / implementation-ready -
 
 Do not claim implementation-ready while a required screen lacks labels/hierarchy/controls/actions/triggers/authorization/states.
 
-Give each target page a `UI-<nn>` id. Put the full layout inventory and per-object maps in `06_ui_spec_appendix.md`, generated from the layout catalog; this file keeps the main screens.
+Cite a screenshot by a relative link to a reviewed image in the repository; check it for window titles, user names and paths first. Give each target page a `UI-<nn>` id. Put the full layout inventory and per-object maps in `06_ui_spec_appendix.md`, generated from the layout catalog; this file keeps the main screens.
 
 ## Source screen inventory
 

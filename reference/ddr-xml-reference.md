@@ -80,16 +80,15 @@ A table with only globals and no schema fields is NOT a real database table.
 
 > **This section previously documented a shape that does not exist, and every
 > tool written against it silently corrupted its output. Verified against
-> FileMaker 22 DDR exports: 36,051 `<Calculation>` elements, 0 with a `<Text>`
-> child.**
+> FileMaker 22 DDR exports: no `<Calculation>` element has a `<Text>` child.**
 
 Two elements carry formula text, and they are **not** two interchangeable versions:
 
 - **`<Calculation>`** holds the formula as **direct text**:
   ```xml
-  <Calculation>not Investigation_boolean and not isAdmin_Private</Calculation>
+  <Calculation>not requires_review and not is_internal_only</Calculation>
   ```
-  Read `calc.text`. Do **not** look for a `<Text>` child — measured 0/36,051.
+  Read `calc.text`. Do **not** look for a `<Text>` child.
 - **`<DisplayCalculation>`** is a *chunked rendering* of the same formula, for display:
   ```xml
   <DisplayCalculation>
@@ -97,7 +96,7 @@ Two elements carry formula text, and they are **not** two interchangeable versio
     <Chunk type="NoRef"> ( </Chunk>
     <Chunk type="FunctionRef">AccountName</Chunk>
     <Chunk type="NoRef"> ) ≠ </Chunk>
-    <Chunk type="FieldRef"><Field table="Case_Notes" id="4" name="log_created_account"/></Chunk>
+    <Chunk type="FieldRef"><Field table="Inventory_Notes" id="4" name="created_by_account"/></Chunk>
   </DisplayCalculation>
   ```
 
@@ -114,7 +113,7 @@ Chunk `type` determines where the payload lives:
 catastrophic. It deletes every field operand while keeping operators and string
 literals, producing a syntactically plausible formula that is semantically
 wrong — `Get ( AccountName ) ≠` instead of
-`Get ( AccountName ) ≠ Case_Notes::log_created_account`. Nothing downstream can
+`Get ( AccountName ) ≠ Inventory_Notes::created_by_account`. Nothing downstream can
 detect this, because the output is still well-formed. Worse: when a formula is a
 *single* FieldRef chunk it renders to the empty string, so the field appears to
 have **no formula at all**.
@@ -136,8 +135,8 @@ Path: `File > BaseTableCatalog > BaseTable`
       <Comment/>
       <AutoEnter allowEditing="True" value="CreationName" constant="False" ...>
         <Serial increment="1" nextValue="430" generate="OnCreation"/>
-        <!-- Direct text. <Calculation> NEVER has a <Text> child (0 / 36,051
-             measured). Read .text. See "Calculation Text Extraction". -->
+        <!-- Direct text. <Calculation> NEVER has a <Text> child.
+             Read .text. See "Calculation Text Extraction". -->
         <Calculation>Get ( UUID )</Calculation>
         <ConstantData/>
       </AutoEnter>
@@ -160,7 +159,7 @@ Path: `File > BaseTableCatalog > BaseTable`
 ### AutoEnter
 - `value` attribute: CreationName, CreationDate, CreationTime, ModificationName, ModificationDate, ModificationTime
 - `<Serial>`: auto-increment with `nextValue`, `increment`, `generate` (OnCreation/OnCommit)
-- `<Calculation>`: auto-enter calculation formula, as **direct text** — never a `<Text>` child (0 / 36,051 measured). See "Calculation Text Extraction".
+- `<Calculation>`: auto-enter calculation formula, as **direct text** — never a `<Text>` child. See "Calculation Text Extraction".
 
 ### Storage
 - `global="True"`: app-level variable, not per-record
@@ -279,10 +278,8 @@ Prefer `DDRInfo > Field` (structured). Fall back to `Name` text (format: `Table:
 
 ### Button actions
 
-Buttons come in **four** flavours. Handling only `GroupButtonObj` misses the
-majority of real bindings — measured on one solution: 872 of 1,536 distinct
-button actions lost (57%), and 83 layouts reporting no buttons while genuinely
-having them.
+Buttons come in **four** flavours. Handling only `GroupButtonObj` misses most
+real bindings, and layouts report no buttons while genuinely having them.
 
 | Element | Notes |
 |---|---|
@@ -345,7 +342,7 @@ Layout objects can have conditional formatting rules that change visual appearan
 - The attribute is **`op`**, not `type`.
 - **`<Format>` is a sibling of `<Condition>`**, both under `<Item>` — not a child of Condition.
 - Formatting is **CSS** at `Format > Styles > LocalCSS`, not discrete `FillColor` / `TextColor` elements.
-- `Item@flags` is a **bitfield**, not an enum — 14 distinct values occur in gold. Do not match on specific values; decode the bits.
+- `Item@flags` is a **bitfield**, not an enum — many distinct values occur. Do not match on specific values; decode the bits.
 - Formula lives in `<Calculation>` — see "Calculation Text Extraction".
 - Business logic is frequently embedded here: financial thresholds, status pipelines, urgency countdowns.
 
@@ -357,18 +354,18 @@ Any layout object can have a visibility condition — a formula that hides the o
 <Object type="Field" name="price_column" ...>
   <FieldObj ...>...</FieldObj>
   <HideCondition>
-    <!-- Direct text; no <Text> child (0 / 1,229 HideCondition calcs measured).
+    <!-- Direct text; no <Text> child.
          Note the FieldRef operand: reading DisplayCalculation chunk .text only
-         would delete "Case_Notes::log_created_account" and leave a bare
+         would delete "Inventory_Notes::created_by_account" and leave a bare
          "Get ( AccountName ) ≠", which reads as a hardcoded-account rule and
          means the opposite. See "Calculation Text Extraction". -->
-    <Calculation>Get ( AccountName ) ≠ Case_Notes::log_created_account</Calculation>
+    <Calculation>Get ( AccountName ) ≠ Inventory_Notes::created_by_account</Calculation>
     <DisplayCalculation>
       <Chunk type="FunctionRef">Get</Chunk>
       <Chunk type="NoRef"> ( </Chunk>
       <Chunk type="FunctionRef">AccountName</Chunk>
       <Chunk type="NoRef"> ) ≠ </Chunk>
-      <Chunk type="FieldRef"><Field table="Case_Notes" id="4" name="log_created_account"/></Chunk>
+      <Chunk type="FieldRef"><Field table="Inventory_Notes" id="4" name="created_by_account"/></Chunk>
     </DisplayCalculation>
   </HideCondition>
 </Object>
@@ -398,11 +395,10 @@ Path: `File > ScriptCatalog > {Group | Script}` — groups can nest, **and scrip
 also appear at the root of `ScriptCatalog`, outside any group.**
 
 > **Do not treat `Group` as a mandatory path segment.** Descending only into
-> groups silently drops every ungrouped script. Measured across 13 real
-> solutions: **1,860 of 17,870 script definitions (10.4%) lost** — and the
-> ungrouped tier is exactly where developers put startup, login, routing and
-> cross-cutting trigger logic (`Open`, `Set User Information at Login`,
-> `Go To Layout By Account`, `Set is_Closed from ...`). The `LayoutCatalog`
+> groups silently drops **every ungrouped script** — and the ungrouped tier
+> is exactly where developers put startup, login, routing and cross-cutting
+> trigger logic (`Open`, `Load Operator Preferences`, `Go To Layout By
+> Account`). The `LayoutCatalog`
 > has the same dual shape; handle both identically.
 
 ```xml
@@ -412,7 +408,7 @@ also appear at the root of `ScriptCatalog`, outside any group.**
       <Step id="141" name="Set Variable" enable="True">
         <StepText>Set Variable [ $variable ; Value: Products::Price * 2 ]</StepText>
         <Name>$variable</Name>
-        <!-- Direct text; no <Text> child (0 / 11,989 step calcs measured). -->
+        <!-- Direct text; no <Text> child. -->
         <Calculation>Products::Price * 2</Calculation>
       </Step>
       <Step id="1" name="Perform Script" enable="True">
@@ -431,7 +427,7 @@ also appear at the root of `ScriptCatalog`, outside any group.**
 - `<Layout name="...">`: target layout (Go to Layout step)
 - `<Field>` / `<FieldRef>`: target field (Set Field step)
 - `<Calculation>`: expression/formula, as **direct text** — never a `<Text>` child. See "Calculation Text Extraction".
-- `<StepText>`: FileMaker's own fully-rendered form of the step (`Set Field [ Intakes::is_Closed; 1 ]`). The structured children below are an allow-list of ~10 tags out of ~102 that actually occur, so **62% of steps carry no structured params at all** — dialog text, find queries, sort orders and return values live only here. Capture it.
+- `<StepText>`: FileMaker's own fully-rendered form of the step (`Set Field [ Stocktakes::is_reviewed; 1 ]`). The structured children below are an allow-list of ~10 tags out of ~102 that actually occur, so **most steps carry no structured params at all** — dialog text, find queries, sort orders and return values live only here. Capture it.
 - `<Name>`: variable name (Set Variable step)
 - `<CurrentScript value="Pause|Resume|Exit">`: flow control
 
@@ -576,22 +572,22 @@ Path: `File > PrivilegesCatalog > PrivilegeSet`
 > `RecordAccessPrivileges`, `LayoutAccessPrivileges`, `ScriptAccessPrivileges`,
 > `ExtendedPrivileges` — **do not exist in FileMaker DDR output.** A parser
 > written to them emits every privilege set as bare `{id, name}` and drops the
-> authorization model entirely: 5,240 field-level rules and 18 row-level
-> security predicates lost in a single solution, with no error.
+> authorization model entirely: every field-level rule and row-level
+> security predicate is lost, with no error.
 
 Real children: **`Records`**, **`Layouts`**, **`Scripts`**, **`ValueLists`**.
 
 ```xml
-<PrivilegeSet id="5" name="Manager" menu="All" printing="True" exporting="True"
+<PrivilegeSet id="5" name="Inventory Supervisor" menu="All" printing="True" exporting="True"
               idleDisconnect="True" manageAccounts="False" allowModifyPassword="True"
               overrideValidationWarning="True" comment="">
   <Records value="Custom">
     <TableList>
-      <BaseTable id="129" name="Intakes" comment="">
+      <BaseTable id="129" name="Stocktakes" comment="">
         <Create value="True"/>
         <Delete value="False"/>
         <View value="Limited">
-          <Calculation>not Investigation_boolean and not isAdmin_Private</Calculation>
+          <Calculation>not requires_review and not is_internal_only</Calculation>
           <DisplayCalculation>...</DisplayCalculation>
         </View>
         <Edit value="Limited">...</Edit>
@@ -628,9 +624,9 @@ Key points:
 
 Path: `File > CustomFunctionCatalog > CustomFunction`
 Attributes: `name`, `parameters` (semicolon-separated)
-Contains the body in `<Calculation>` as **direct text** — never a `<Text>` child (0 / 174 custom-function calcs measured). `<DisplayCalculation>` is a *sibling*, and is a chunked rendering, not a fallback of equal fidelity. See "Calculation Text Extraction".
+Contains the body in `<Calculation>` as **direct text** — never a `<Text>` child. `<DisplayCalculation>` is a *sibling*, and is a chunked rendering, not a fallback of equal fidelity. See "Calculation Text Extraction".
 
-Custom functions take **parameters, not field references**: only 9 of 174 contain a `FieldRef` chunk, so this is the surface least affected by the chunk-join trap. Heuristic scanners over-report damage here because embedded licence/author comments (`// by Matt Navarre 1/7/08`) look like mangled formulas.
+Custom functions take **parameters, not field references**: few contain a `FieldRef` chunk, so this is the surface least affected by the chunk-join trap. Heuristic scanners over-report damage here because embedded licence/author comments (`// by <author> <date>`) look like mangled formulas.
 
 ## External Data Sources
 
@@ -642,7 +638,7 @@ This catalog lists references to other files or databases that the current FM fi
 
 ```xml
 <ExternalDataSourcesCatalog>
-  <FileReference id="1" pathList="file:Mini_Schema" name="Mini_Schema" />
+  <FileReference id="1" pathList="file:Inventory_Data" name="Inventory_Data" />
 </ExternalDataSourcesCatalog>
 ```
 
@@ -651,9 +647,11 @@ This catalog lists references to other files or databases that the current FM fi
 - `pathList`: An attribute (not a child element) that holds the targets FM tries, in order, when it opens the reference. Entries use a scheme prefix: `file:`, `fmnet:/`, `filemac:/`, `filewin:/`. The parser emits them as `paths`.
 - `link`: Present on some entries in real FileMaker 22 DDRs (attribute sets seen: `id name pathList` and `id link name pathList`, per the comment on issue #2). Its meaning is unconfirmed. The parser keeps it verbatim as `link`, and does not use it for resolution.
 
+What the scripts write from these paths: `explode_ddr.py` keeps each path but writes `<user>` in place of a home folder name (`filemac:/<volume>/Users/<user>/...`, `filewin:/C:/Users/<user>/...`). Resolution uses only the last segment, so it does not change. `parse_ddr.py` writes the same marker in its specs (`paths`, `matched_path`), and names each input by its file name in `00_topology.json`.
+
 One helper, `reference_paths()`, reads a `FileReference`'s paths in any of three shapes: the `pathList` attribute (the catalog), the text of a `UniversalPathList` child (External value lists), and `PathList > Path` children (older docs; not seen in a real DDR).
 
-Evidence: 57 `FileReference` entries across 13 real multi-file DDR sets all use the attribute, and each holds exactly one entry. Shapes seen (placeholder names): `file:Name`, `file:Name Name`, `file:Name.ext`, `fmnet:/host/Name`, `fmnet:/1.2.3.4/Name Name Name`, `filewin:/C:/dir/dir/Name`, and `filemac:`-style paths with spaces in folder names. No real DDR has shown how several entries are separated inside the one attribute. The parser splits on line breaks, and on whitespace that is followed by a scheme prefix, so a name or folder with a space stays whole. A real DDR also showed one path with no scheme (comment on issue #2). The parser resolves such a path by its last segment, like any other.
+Evidence: the `FileReference` entries in the real multi-file DDR sets seen so far all use the attribute, and each holds exactly one entry. Shapes seen (placeholder names): `file:Name`, `file:Name Name`, `file:Name.ext`, `fmnet:/<host>/Name`, `fmnet:/192.0.2.4/Name Name Name`, `filewin:/C:/dir/dir/Name`, and `filemac:`-style paths with spaces in folder names. No real DDR has shown how several entries are separated inside the one attribute. The parser splits on line breaks, and on whitespace that is followed by a scheme prefix, so a name or folder with a space stays whole. A real DDR also showed one path with no scheme (comment on issue #2). The parser resolves such a path by its last segment, like any other.
 
 ### OdbcDataSource entries (external non-FM databases)
 

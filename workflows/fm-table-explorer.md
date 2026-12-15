@@ -1,6 +1,6 @@
 # Table Explorer
 
-Kinds: `tables`. One CSV row per table file. The row records every field that has logic: calculated and summary fields, auto-enter and validation. Follow [../reference/explorer-contract.md](../reference/explorer-contract.md); read [../reference/schema-translation-guide.md](../reference/schema-translation-guide.md) for target choices.
+Kinds: `tables`. One CSV row per table file. The row records every field that has logic: calculated and summary fields, auto-enter and validation. Follow [../reference/explorer-contract.md](../reference/explorer-contract.md) and run its commands from the migration repository root; read [../reference/schema-translation-guide.md](../reference/schema-translation-guide.md) for target choices.
 
 ```bash
 python3 "$SKILL_DIR/scripts/catalog_contract.py" snapshot \

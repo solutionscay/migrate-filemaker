@@ -27,7 +27,7 @@ Fill this from the catalogs: every `open_question`, every `drop-candidate` and `
 | ID | Question | Answer | Label | Consequence / open issue |
 |---|---|---|---|---|
 |  | Migration driver and success measure |  |  |  |
-|  | In-scope offices/files/workflows |  |  |  |
+|  | In-scope sites/files/workflows |  |  |  |
 |  | Explicitly retire/simplify/preserve |  |  |  |
 |  | Deadline/budget/parallel operation |  |  |  |
 |  | Rollback and acceptable outage/data loss |  |  |  |

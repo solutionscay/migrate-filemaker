@@ -1,0 +1,7 @@
+# .gitignore for a migration repository. Copy it to the repository root.
+# The raw DDR stays out of git; the parsed objects (migration/objects/) are committed.
+filemaker-source/ddr/
+
+# Machine files
+.DS_Store
+Thumbs.db

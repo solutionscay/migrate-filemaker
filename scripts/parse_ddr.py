@@ -7,7 +7,14 @@ Usage:
     python parse_ddr.py <path_to_ddr_report.xml_or_directory> [output_dir]
 
     If output_dir is omitted, specs are written to a "specs" folder
-    next to the input file (or directory).
+    next to the input file (or inside the input directory).
+
+    In a migration repository, run it from the root and write to migration/specs:
+        python3 "$SKILL_DIR/scripts/parse_ddr.py" filemaker-source/ddr migration/specs
+
+    The specs are parsed output, like migration/objects/, and can be committed.
+    A home folder name in a path becomes <user>, as in explode_ddr.py output.
+    00_topology.json names each input by its file name only.
 
     The input can be:
     - A single FMPReport type="Report" XML file (UTF-16 LE encoded)
@@ -51,15 +58,50 @@ def parse_xml(path):
     return ET.ElementTree(ET.fromstring(cleaned))
 
 
+# ─── REDACTION (explode_ddr.py uses the same redact) ─────────────────────────
+
+# A home folder in a path. Group 1 is the home root, kept as it is; the name after it
+# becomes <user>. POSIX roots: /Users/, /home/ (also under /Volumes/<volume>/ and in
+# filemac:/<volume>/Users/) and the URL-encoded %2FUsers%2F; a name there has no white
+# space. Windows roots: C:\Users\ and filewin:/C:/Users/; a profile name may hold spaces
+# when a separator follows it. Shared folders that name no person are kept.
+_KEEP = r'(?!(?:Shared|Public|Default|All Users)(?:[/\\"\s]|%2F|$))'
+_HOME = (
+    re.compile(r'(?i)(\b[A-Z]:[\\/]Users[\\/])' + _KEEP +
+               r'(?:[^/\\\n"<>:|*?]{1,64}?(?=[\\/])|[^/\\\s"<>:|*?]+)'),
+    re.compile(r'(?i)((?:/|%2F)(?:Users|home)(?:/|%2F))' + _KEEP + r'[^/\\\s"<>%]+'),
+)
+USER = "<user>"
+
+
+def redact(text):
+    """Replace the home folder name in every path in text with <user>."""
+    for pattern in _HOME:
+        text = pattern.sub(lambda m: m.group(1) + USER, text)
+    return text
+
+
+def redact_data(value):
+    """redact() on every string in JSON data, dictionary keys included. It works on the
+    values, not on the JSON text, where each backslash of a Windows path is doubled."""
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, dict):
+        return {redact_data(k): redact_data(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [redact_data(v) for v in value]
+    return value
+
+
 # ─── HELPERS (module-level, take explicit params) ────────────────────────────
 
 def get_calculation(parent):
     """Extract calculation text from a parent element.
 
-    Verified against real DDR output (FileMaker 22, 36,051 <Calculation> elements):
+    Verified against real DDR output (FileMaker 22):
 
-    - <Calculation> holds the formula as DIRECT TEXT. It has no <Text> child --
-      0 of 36,051 did. Any code looking for Calculation/Text is dead code.
+    - <Calculation> holds the formula as DIRECT TEXT. It has no <Text> child.
+      Any code looking for Calculation/Text is dead code.
     - <DisplayCalculation> is a chunked *rendering* of the same formula:
         <Chunk type="NoRef">        operators/punctuation, payload in .text
         <Chunk type="FunctionRef">  function names,        payload in .text
@@ -68,7 +110,7 @@ def get_calculation(parent):
       So joining only .text silently deletes every field operand, leaving a
       syntactically plausible formula with its operands missing
       ("Get ( AccountName ) <>" instead of
-       "Get ( AccountName ) <> Case_Notes::log_created_account").
+       "Get ( AccountName ) <> Inventory_Notes::created_by_account").
 
     Prefer <Calculation>'s direct text; fall back to a chunk walker that
     resolves FieldRef children instead of dropping them.
@@ -204,9 +246,9 @@ def parse_script_steps(step_list):
         }
 
         # StepText is FileMaker's own fully-rendered form of the step, e.g.
-        #   Set Field [ INTAKES::is_Closed; 1 ]
+        #   Set Field [ Stocktakes::is_reviewed; 1 ]
         # The structured params below are an allow-list of ~10 child tags out of
-        # ~102 that actually occur, so 62% of steps otherwise emit no params at
+        # ~102 that actually occur, so most steps otherwise emit no params at
         # all -- losing dialog text, find queries, sort orders and return values.
         # Keep the faithful rendering alongside whatever we can structure.
         step_text = step.findtext("StepText")
@@ -295,8 +337,7 @@ def find_ddr_reports(path):
                     reports.append(full)
             except Exception as exc:
                 # NEVER swallow this silently. A single malformed byte used to
-                # drop an entire DDR file (and 90% of an office's scripts) with
-                # no warning and exit 0.
+                # drop an entire DDR file with no warning and exit 0.
                 print(f"  WARNING: could not parse {f}: {exc}", file=sys.stderr)
                 continue
 
@@ -348,6 +389,8 @@ def check_unique_source_files(ddr_files):
 # ─── WRITE HELPER ────────────────────────────────────────────────────────────
 
 def write_json(output_dir, name, data):
+    # References were resolved before this point, so redaction does not change them.
+    data = redact_data(data)
     path = os.path.join(output_dir, f"{name}.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
@@ -729,7 +772,7 @@ class DDRFile:
                         portals.append({"table": portal_table, "fields": portal_fields})
 
                 # Conditional formatting — on any Object.
-                # Real shape (100% consistent in FileMaker 22 DDR output):
+                # Real shape (consistent in FileMaker 22 DDR output):
                 #   <ConditionalFormatting>
                 #     <Item id flags>
                 #       <Condition op="0"><Calculation>..</Calculation></Condition>
@@ -771,7 +814,7 @@ class DDRFile:
                         })
 
             # Buttons come in four flavours, not one. Handling only
-            # GroupButtonObj -- and only its DIRECT Step child -- missed 57% of
+            # GroupButtonObj -- and only its DIRECT Step child -- missed most
             # button actions: plain ButtonObj carries the majority of real
             # bindings, GroupButtonObj is often a container whose Step sits a
             # level deeper, and PopoverButtonObj/ButtonBarObj were ignored
@@ -1096,13 +1139,13 @@ class DDRFile:
                         rec["tables"] = tables
                     p["records"] = rec
 
-                # Real shape (verified, gold Schema — 236 grants):
+                # Real shape (verified against FileMaker 22 DDR output):
                 #   <LayoutList>
-                #     <Layout id="1" name="Intakes">      <- the NAME lives here
+                #     <Layout id="1" name="Stocktakes">      <- the NAME lives here
                 #       <LayoutAccess value="NoAccess"/>  <- access is a CHILD
                 #       <DataAccess   value="NoAccess"/>  <- and DataAccess is its SIBLING
                 # Reading LayoutList/LayoutAccess directly finds nothing: same wrapper trap
-                # as ConditionalFormatting's <Item>. It silently dropped all 236 grants.
+                # as ConditionalFormatting's <Item>. It silently dropped every grant.
                 layouts = ps.find("Layouts")
                 if layouts is not None:
                     lay = {
@@ -1120,9 +1163,9 @@ class DDRFile:
                         lay["items"] = items
                     p["layouts"] = lay
 
-                # Scripts / ValueLists carry only a coarse grant here. Measured across all
-                # 13 offices: Scripts is ExecutableOnly/Modifiable/NoAccess (199 sets) and
-                # ValueLists is Modifiable/ViewOnly/NoAccess (199 sets). NEITHER is ever
+                # Scripts / ValueLists carry only a coarse grant here. In the DDRs seen so
+                # far Scripts is ExecutableOnly/Modifiable/NoAccess and ValueLists is
+                # Modifiable/ViewOnly/NoAccess. NEITHER has been
                 # "Custom", so no per-item list is ever emitted and its shape is unobserved.
                 # Deliberately not guessing at one -- encoding an unverified shape is the
                 # exact mistake that produced every defect this parser was audited for.
@@ -1388,7 +1431,8 @@ class DDRMerger:
         for ddr in self.files:
             info = {
                 "name": ddr.source_file,
-                "filepath": ddr.filepath,
+                # The XML file name only: the input path can hold a home folder.
+                "filepath": os.path.basename(ddr.filepath),
                 "base_tables": [t["name"] for t in ddr.tables],
                 "counts": {
                     "tables": len(ddr.tables),

@@ -23,7 +23,7 @@ Define increments around usable, authorized workflows—not generic CRUD layers.
 
 Each increment must implement its server-side invariants and negative authorization tests before exposing the workflow.
 
-Say whether increments go live one at a time or only set build order. When modules share core tables (cases, people) and nothing writes back to FileMaker, a split go-live means two systems of record; state the choice and its D- id. A policy that spans increments is owned by the first increment that needs it and retested by the later ones.
+Say whether increments go live one at a time or only set build order. When modules share core tables (for example customers and orders) and nothing writes back to FileMaker, a split go-live means two systems of record; state the choice and its D- id. A policy that spans increments is owned by the first increment that needs it and retested by the later ones.
 
 ## Foundation gates
 
@@ -62,10 +62,10 @@ Keep outbound `Insert from URL` replacements separate from inbound webhook endpo
 
 ### Extract and stage
 
-- [ ] Freeze/version each source export with hashes, counts, encoding, timezone, and export criteria.
+- [ ] Freeze/version each source export with hashes, counts, encoding, timezone, and export criteria. Write its file paths relative to the repository root, with no home folder, user or host name.
 - [ ] Export stable source identifiers and relationship keys.
 - [ ] Inventory container files with size/content hash and missing/corrupt status.
-- [ ] Never commit raw DDR exports.
+- [ ] The raw DDR stays out of git; the parsed objects (`migration/objects/`) are committed.
 - [ ] Record rejected source rows without silently dropping them.
 
 ### Transform and load

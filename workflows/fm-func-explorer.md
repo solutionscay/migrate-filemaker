@@ -1,6 +1,6 @@
 # Custom-Function Explorer
 
-Kinds: `custom-functions`. One CSV row per function file. Follow [../reference/explorer-contract.md](../reference/explorer-contract.md).
+Kinds: `custom-functions`. One CSV row per function file. Follow [../reference/explorer-contract.md](../reference/explorer-contract.md) and run its commands from the migration repository root.
 
 ```bash
 python3 "$SKILL_DIR/scripts/catalog_contract.py" snapshot \

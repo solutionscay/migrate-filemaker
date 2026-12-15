@@ -4,7 +4,10 @@ import csv
 import importlib.util
 import io
 import json
+import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -145,6 +148,200 @@ class CatalogContractTests(unittest.TestCase):
             _, catalog = self.snapshot(root, ["scripts"], rows=changed, force=True)
             self.assertEqual(catalog["count"], 1)
 
+
+
+@contextlib.contextmanager
+def working_folder(path):
+    old = os.getcwd()
+    os.chdir(path)
+    try:
+        yield
+    finally:
+        os.chdir(old)
+
+
+class PortableCatalogTests(unittest.TestCase):
+    """Format 3: "objects" is relative to the catalog's folder, so a catalog holds no
+    machine path and verifies from any working folder and in any clone."""
+
+    ROWS = CatalogContractTests.ROWS
+
+    def make_root(self, directory):
+        root = Path(directory) / "repo"
+        (root / "migration").mkdir(parents=True)
+        CatalogContractTests.write_index(None, root / "migration" / "objects", self.ROWS)
+        return root
+
+    def run_cmd(self, fn, **kwargs):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            fn(argparse.Namespace(**kwargs))
+        return out.getvalue()
+
+    def snapshot(self, objects, output, force=False):
+        return self.run_cmd(catalog_contract.snapshot, objects=objects, kind=["scripts"],
+                            output=output, force=force, batch_size=50)
+
+    def verify(self, catalog, csv_root, assignment=None):
+        return self.run_cmd(catalog_contract.verify, catalog=catalog, csv_root=csv_root,
+                            assignment=assignment)
+
+    def catalog_and_csvs(self, root):
+        catalog = root / "migration" / "explorers" / "scripts" / "catalog.json"
+        self.snapshot(root / "migration" / "objects", catalog)
+        data = json.loads(catalog.read_text(encoding="utf-8"))
+        csv_root = CatalogContractTests.write_csvs(None, catalog.parent, data["entries"])
+        return catalog, csv_root, data
+
+    def test_objects_is_relative_to_the_catalog_and_format_3(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            catalog, csv_root, data = self.catalog_and_csvs(root)
+            self.assertEqual(catalog_contract.FORMAT_VERSION, 3)
+            self.assertEqual((data["format_version"], data["objects"]), (3, "../../objects"))
+            self.assertNotIn(directory, catalog.read_text(encoding="utf-8"))
+            self.assertIn("exactly once", self.verify(catalog, csv_root))
+
+    def test_relative_arguments_from_the_root_give_the_same_catalog(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            catalog, _, _ = self.catalog_and_csvs(root)
+            before = catalog.read_bytes()
+            with working_folder(root):
+                out = self.snapshot(Path("migration/objects"),
+                                    Path("migration/explorers/scripts/catalog.json"))
+            self.assertIn("catalog unchanged", out)
+            self.assertEqual(catalog.read_bytes(), before)
+
+    def test_verify_from_another_working_folder(self):
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as elsewhere:
+            root = self.make_root(directory)
+            catalog, csv_root, _ = self.catalog_and_csvs(root)
+            with working_folder(elsewhere):
+                self.assertIn("exactly once", self.verify(catalog, csv_root))
+            with working_folder(root / "migration"):
+                self.assertIn("exactly once", self.verify(
+                    Path("explorers/scripts/catalog.json"), Path("explorers/scripts/csv")))
+
+    def test_moved_clone_verifies_and_snapshot_keeps_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            self.catalog_and_csvs(root)
+            moved = Path(directory) / "clone" / "repo"
+            shutil.copytree(root, moved)
+            shutil.rmtree(root)
+            catalog = moved / "migration" / "explorers" / "scripts" / "catalog.json"
+            self.assertIn("exactly once", self.verify(catalog, catalog.parent / "csv"))
+            self.assertIn("catalog unchanged", self.snapshot(moved / "migration" / "objects", catalog))
+
+    def legacy(self, catalog, objects_value):
+        data = json.loads(catalog.read_text(encoding="utf-8"))
+        data.update(format_version=2, objects=objects_value)
+        catalog.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+    def assert_upgraded(self, catalog, csv_root, csv_before):
+        data = json.loads(catalog.read_text(encoding="utf-8"))
+        self.assertEqual((data["format_version"], data["objects"]), (3, "../../objects"))
+        self.assertEqual(self.csv_bytes(csv_root), csv_before)
+        self.assertIn("exactly once", self.verify(catalog, csv_root))
+
+    def csv_bytes(self, csv_root):
+        return {p.relative_to(csv_root).as_posix(): p.read_bytes() for p in csv_root.rglob("*.csv")}
+
+    def test_format_2_absolute_catalog_verifies_and_upgrades_without_force(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            catalog, csv_root, _ = self.catalog_and_csvs(root)
+            self.legacy(catalog, str((root / "migration" / "objects").resolve()))
+            self.assertIn("exactly once", self.verify(catalog, csv_root))
+            csv_before = self.csv_bytes(csv_root)
+            out = self.snapshot(root / "migration" / "objects", catalog)
+            self.assertIn("rewrote", out)
+            self.assert_upgraded(catalog, csv_root, csv_before)
+
+    def test_format_2_root_relative_catalog_verifies_and_upgrades_from_the_root(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            catalog, csv_root, _ = self.catalog_and_csvs(root)
+            self.legacy(catalog, "migration/objects")
+            csv_before = self.csv_bytes(csv_root)
+            with working_folder(root):
+                rel_catalog = Path("migration/explorers/scripts/catalog.json")
+                self.assertIn("exactly once", self.verify(rel_catalog, Path("migration/explorers/scripts/csv")))
+                self.snapshot(Path("migration/objects"), rel_catalog)
+            self.assert_upgraded(catalog, csv_root, csv_before)
+
+    def test_format_2_without_batch_lines_upgrades(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            catalog, csv_root, _ = self.catalog_and_csvs(root)
+            data = json.loads(catalog.read_text(encoding="utf-8"))
+            del data["batch_lines"]
+            data.update(format_version=2, objects=str(root / "migration" / "objects"))
+            catalog.write_text(json.dumps(data), encoding="utf-8")
+            csv_before = self.csv_bytes(csv_root)
+            self.snapshot(root / "migration" / "objects", catalog)
+            self.assert_upgraded(catalog, csv_root, csv_before)
+
+    def test_equivalent_spelling_is_rewritten_and_then_idempotent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            catalog, csv_root, _ = self.catalog_and_csvs(root)
+            data = json.loads(catalog.read_text(encoding="utf-8"))
+            data["objects"] = "./../scripts/../../objects/"
+            catalog.write_text(json.dumps(data), encoding="utf-8")
+            self.assertIn("exactly once", self.verify(catalog, csv_root))
+            self.assertIn("rewrote", self.snapshot(root / "migration" / "objects", catalog))
+            canonical = catalog.read_bytes()
+            self.assertIn("catalog unchanged", self.snapshot(root / "migration" / "objects", catalog))
+            self.assertEqual(catalog.read_bytes(), canonical)
+            self.assert_upgraded(catalog, csv_root, self.csv_bytes(csv_root))
+
+    def test_changed_entries_or_settings_still_need_force(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            catalog, _, _ = self.catalog_and_csvs(root)
+            self.legacy(catalog, str(root / "migration" / "objects"))
+            objects = root / "migration" / "objects"
+            with self.assertRaisesRegex(ValueError, "objects changed"):
+                self.run_cmd(catalog_contract.snapshot, objects=objects, kind=["scripts"],
+                             output=catalog, force=False, batch_size=2)
+            CatalogContractTests.write_index(None, objects, self.ROWS[:2])
+            with self.assertRaisesRegex(ValueError, "objects changed"):
+                self.snapshot(objects, catalog)
+            self.assertEqual(json.loads(catalog.read_text(encoding="utf-8"))["format_version"], 2)
+
+    def test_unsupported_version_is_named(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            catalog, csv_root, _ = self.catalog_and_csvs(root)
+            data = json.loads(catalog.read_text(encoding="utf-8"))
+            data["format_version"] = 1
+            catalog.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unsupported catalog format 1"):
+                self.verify(catalog, csv_root)
+            with self.assertRaisesRegex(ValueError, "unsupported catalog format 1"):
+                self.snapshot(root / "migration" / "objects", catalog)
+
+    def test_assign_from_the_root_stores_a_root_relative_catalog(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            self.catalog_and_csvs(root)
+            with working_folder(root):
+                rel_catalog = Path("migration/explorers/scripts/catalog.json")
+                self.run_cmd(catalog_contract.assign, catalog=[rel_catalog], agents=2,
+                             output=Path("migration/explorers/assignments"))
+                tsvs = sorted(Path("migration/explorers/assignments").glob("agent-*.tsv"))
+                for tsv in tsvs:
+                    with tsv.open(newline="", encoding="utf-8") as handle:
+                        rows = list(csv.DictReader(handle, delimiter="\t"))
+                    self.assertTrue(rows)
+                    self.assertEqual({r["catalog"] for r in rows}, {rel_catalog.as_posix()})
+                    for name in {r["catalog"] for r in rows}:  # the verify loop of the contract
+                        self.assertIn("exactly once", self.verify(
+                            Path(name), Path("migration/explorers/scripts/csv"), assignment=tsv))
+            self.assertNotIn(directory, "".join(t.read_text(encoding="utf-8") for t in
+                                                (root / "migration/explorers/assignments").glob("*.tsv")))
 
 class GuidanceRegressionTests(unittest.TestCase):
     def read_scope(self):
@@ -298,6 +495,158 @@ class GuidanceRegressionTests(unittest.TestCase):
         auth = (ROOT / "templates" / "08_auth_roles.md").read_text(encoding="utf-8")
         self.assertNotIn("record.assigned_to", auth)
 
+
+POLICY = "The raw DDR stays out of git; the parsed objects (`migration/objects/`) are committed."
+
+
+class CommitPolicyGuidanceTests(unittest.TestCase):
+    """The skill, the READMEs, the contract, the workflows and the templates teach one commit
+    policy and root-relative paths, so that agents write no machine path into a file."""
+
+    def read(self, relative):
+        return (ROOT / relative).read_text(encoding="utf-8")
+
+    def test_one_policy_in_skill_readme_and_runbook(self):
+        for relative in ("SKILL.md", "README.md", "templates/03_migration_plan.md"):
+            self.assertIn(POLICY, self.read(relative), relative)
+        self.assertIn("DDR の元データは git に入れません。分解したオブジェクト (`migration/objects/`) はコミットします。",
+                      self.read("README.ja.md"))
+        for relative in ("SKILL.md", "README.md", "README.ja.md", "templates/03_migration_plan.md"):
+            text = self.read(relative)
+            for stricter in ("Keep both out of version control", "どちらもバージョン管理に入れない",
+                             "Never commit raw DDR exports", "private repository", "client data",
+                             "クライアントのデータ", "ignored staging", "private staging"):
+                self.assertNotIn(stricter, text, relative)
+
+    def test_paths_are_root_relative_and_skill_dir_stays_on_the_machine(self):
+        skill = self.read("SKILL.md")
+        contract = self.read("reference/explorer-contract.md")
+        self.assertIn('RAW_DIR="filemaker-source/ddr"', skill)
+        self.assertIn('OUT_DIR="migration"', skill)
+        self.assertIn("Run every command from the root of the migration repository", skill)
+        self.assertIn("Never write its expanded value", skill)
+        self.assertIn("Run every command from the root of the migration repository", contract)
+        self.assertIn("from the same repository root that `assign` ran from", contract)
+        for path in [ROOT / "SKILL.md", ROOT / "reference" / "explorer-contract.md",
+                     *sorted((ROOT / "workflows").glob("*.md"))]:
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("/path/to/", text, path.name)
+            if path.parent.name == "workflows":
+                self.assertIn("run its commands from the migration repository root", text, path.name)
+        self.assertNotIn("Copy FileMaker names, ids and paths", skill)
+        self.assertIn("write its file name (`Data.fmp12`)", skill)
+
+    def test_artifacts_cite_relative_paths_and_no_account_details(self):
+        self.assertNotIn("(folder, date", self.read("templates/00_app_summary.md"))
+        self.assertIn("--   objects: objects/index.tsv", self.read("templates/04_database_schema.sql"))
+        self.assertIn("relative link to a reviewed image", self.read("templates/06_ui_spec.md"))
+        self.assertIn("do not copy people's names or e-mail addresses", self.read("templates/08_auth_roles.md"))
+        self.assertIn("with no home folder, user or host name", self.read("templates/03_migration_plan.md"))
+        self.assertIn("not the folder, volume or host path", self.read("workflows/fm-file-explorer.md"))
+        self.assertIn("Keep them in the identity columns", self.read("workflows/fm-security-explorer.md"))
+
+    def test_skill_has_the_commit_gate_and_the_publication_review(self):
+        skill = self.read("SKILL.md")
+        for phrase in ("## Before you commit, and before you publish",
+                       'python3 "$SKILL_DIR/scripts/leak_scan.py" --staged',
+                       "templates/migration.gitignore", ".git/hooks/pre-commit", ".leak-scan-allow",
+                       "objects/*/accounts/", "explorers/security/csv/", "screenshots",
+                       "`leak_scan.py --staged` exits 0 for each commit"):
+            self.assertIn(phrase, skill)
+
+
+@unittest.skipUnless(shutil.which("git"), "git is not installed")
+class MigrationRootTests(unittest.TestCase):
+    """A migration repository set up as SKILL.md says: the ignore template, explode, snapshot,
+    assign and the verify loop run from its root, and nothing it writes holds a machine path."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "repo"
+        self.root.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        shutil.copy(ROOT / "templates" / "migration.gitignore", self.root / ".gitignore")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_py(self, script, *args):
+        run = subprocess.run([sys.executable, str(ROOT / "scripts" / script), *args],
+                             cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        return run.stdout
+
+    def ignored(self, relative):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not relative.endswith("/"):
+            path.write_text("x\n", encoding="utf-8")
+        run = subprocess.run(["git", "check-ignore", "-q", relative], cwd=self.root)
+        return run.returncode == 0
+
+    def test_ignore_template_lists_the_raw_ddr_and_machine_files_only(self):
+        text = (ROOT / "templates" / "migration.gitignore").read_text(encoding="utf-8")
+        rules = [line for line in text.splitlines() if line and not line.startswith("#")]
+        self.assertEqual(rules, ["filemaker-source/ddr/", ".DS_Store", "Thumbs.db"])
+
+    def test_ignore_template_keeps_only_the_raw_ddr_and_machine_files_out(self):
+        for relative in ("filemaker-source/ddr/Mini.xml", "filemaker-source/ddr/Summary.xml",
+                         ".DS_Store", "migration/Thumbs.db"):
+            with self.subTest(ignored=relative):
+                self.assertTrue(self.ignored(relative))
+        for relative in ("migration/objects/Mini.fmp12/scripts/1-Open.txt", "migration/objects/index.tsv",
+                         "migration/objects/LEGEND.md", "migration/objects/unresolved.tsv",
+                         "migration/explorers/scripts/catalog.json",
+                         "migration/explorers/scripts/csv/scripts/Mini.fmp12--0a1b2c3d/_root-001.csv",
+                         "migration/explorers/assignments/agent-01.tsv", "migration/plan/00_app_summary.md",
+                         "migration/data/export-manifest.csv", "migration/specs/00_topology.json",
+                         "filemaker-source/saxml/Mini.xml", "filemaker-source/Mini.fmp12",
+                         "filemaker-source/exports/2026-01-02/Stocktakes.csv",
+                         "filemaker-source/containers/1/photo.jpg"):
+            with self.subTest(tracked=relative):
+                self.assertFalse(self.ignored(relative))
+
+    def test_workflow_commands_from_the_root_write_no_machine_path(self):
+        raw = self.root / "filemaker-source" / "ddr"
+        raw.mkdir(parents=True)
+        shutil.copy(ROOT / "tests" / "fixtures" / "mini_ddr.xml", raw / "Mini.xml")
+        self.run_py("explode_ddr.py", "filemaker-source/ddr", "migration/objects")
+        catalogs = []
+        for name, kinds in (("scripts", ["scripts"]), ("security", ["privilege-sets", "accounts"])):
+            catalog = f"migration/explorers/{name}/catalog.json"
+            args = ["snapshot", "--objects", "migration/objects", "--output", catalog]
+            for kind in kinds:
+                args += ["--kind", kind]
+            self.run_py("catalog_contract.py", *args)
+            data = json.loads((self.root / catalog).read_text(encoding="utf-8"))
+            self.assertEqual(data["objects"], "../../objects")
+            CatalogContractTests.write_csvs(None, (self.root / catalog).parent, data["entries"])
+            catalogs.append(catalog)
+        args = ["assign", "--agents", "2", "--output", "migration/explorers/assignments"]
+        for catalog in catalogs:
+            args += ["--catalog", catalog]
+        self.run_py("catalog_contract.py", *args)
+        for tsv in sorted((self.root / "migration/explorers/assignments").glob("*.tsv")):
+            with tsv.open(newline="", encoding="utf-8") as handle:
+                names = {row["catalog"] for row in csv.DictReader(handle, delimiter="\t")}
+            self.assertTrue(names <= set(catalogs), names)
+            for name in names:  # the verify loop in reference/explorer-contract.md
+                self.run_py("catalog_contract.py", "verify", "--catalog", name,
+                            "--csv-root", str(Path(name).parent / "csv"),
+                            "--assignment", str(tsv.relative_to(self.root)))
+        self.run_py("parse_ddr.py", "filemaker-source/ddr", "migration/specs")  # as documented
+        written = "\n".join(p.read_text(encoding="utf-8") for p in (self.root / "migration").rglob("*")
+                            if p.is_file())
+        for machine in {str(self.root), str(self.root.resolve()), str(Path.home()), str(ROOT)}:
+            self.assertNotIn(machine, written)
+        subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
+        out = self.run_py("leak_scan.py", "--staged")
+        self.assertIn("0 finding(s)", out)
+        staged = subprocess.run(["git", "diff", "--cached", "--name-only"], cwd=self.root,
+                                capture_output=True, text=True, check=True).stdout
+        self.assertNotIn("filemaker-source/", staged)
+        self.assertIn("migration/objects/Mini.fmp12/accounts/2-fixture_account.txt", staged)
+        self.assertIn("migration/specs/00_topology.json", staged)
 
 if __name__ == "__main__":
     unittest.main()

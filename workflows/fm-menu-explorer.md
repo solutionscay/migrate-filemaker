@@ -1,6 +1,6 @@
 # Custom-Menu Explorer
 
-Kinds: `custom-menus`, `custom-menu-sets`. One CSV row per object file. Follow [../reference/explorer-contract.md](../reference/explorer-contract.md).
+Kinds: `custom-menus`, `custom-menu-sets`. One CSV row per object file. Follow [../reference/explorer-contract.md](../reference/explorer-contract.md) and run its commands from the migration repository root.
 
 ```bash
 python3 "$SKILL_DIR/scripts/catalog_contract.py" snapshot --objects "$OBJECTS" \
