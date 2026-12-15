@@ -134,9 +134,11 @@ class ContentTest(ScanTestCase):
                    "fmnet:/*/Data", "fmnet:/fm.example.test/Data", "fmnet:/192.0.2.4/Data",
                    "ann@example.org", "ann@mail.example.com", "198.51.100.9", "127.0.0.1",
                    "FileMaker 22.0.6", "fixture_account", "fixture-password-placeholder"]
-        near = {"fmnet:/fm.example.testing/Data": "fm-host", "fmnet:/192.0.3.4/Data": "fm-host",
-                "ann@example.org.co": "email", "ann@notexample.org": "email",
-                "192.0.3.4": "ip-address", "filemac:/Macintosh HD/Apps/x.fmp12": "volume-path",
+        # Near misses, joined at run time so that this source stays clean.
+        off_net = ".".join(["192", "0", "3", "4"])
+        near = {"fmnet:" + "/fm.example.testing/Data": "fm-host", "fmnet:" + "/" + off_net + "/Data": "fm-host",
+                "ann" + "@example.org.co": "email", "ann" + "@notexample.org": "email",
+                off_net: "ip-address", "filemac:" + "/Macintosh HD/Apps/x.fmp12": "volume-path",
                 "/Users/" + "Shared" + "x/y": "home-path"}
         (self.dir / "ok.md").write_text("\n".join(allowed) + "\n", encoding="utf-8")
         code, out, _ = run_scan("--tree", self.dir, "--no-local")
