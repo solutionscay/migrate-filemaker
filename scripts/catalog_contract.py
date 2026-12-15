@@ -45,6 +45,7 @@ SUPPORTED_VERSIONS = (2, 3)
 LOCATION_KEYS = ("format_version", "objects")
 BATCH_SIZE = 50
 BATCH_LINES = 6000
+ASSIGNMENT_COLUMNS = ("catalog", "output_file", "source_id", "lines")
 INDEX_COLUMNS = ("file", "kind", "id", "name", "folder", "path", "sha256", "lines")
 
 
@@ -375,7 +376,7 @@ def assign(args: argparse.Namespace) -> int:
         suffix = "" if len(catalogs) == 1 else f"-{names[0]}" if len(names) == 1 else "-mixed"
         text = io.StringIO(newline="")
         writer = csv.writer(text, delimiter="\t")
-        writer.writerow(["catalog", "output_file", "source_id", "lines"])
+        writer.writerow(ASSIGNMENT_COLUMNS)
         for catalog, output_file in share:
             for entry in entries[(catalog, output_file)]:
                 writer.writerow([catalog, output_file, entry["source_id"], entry["lines"]])
@@ -394,11 +395,24 @@ def assign(args: argparse.Namespace) -> int:
     return 0
 
 
+def is_assignment(path: Path) -> bool:
+    """Whether assign wrote this file: its name and its header line must both say so."""
+    if not re.fullmatch(r"agent-\d+(-.+)?\.tsv", path.name) or not path.is_file():
+        return False
+    with path.open("rb") as handle:
+        return handle.readline().rstrip(b"\r\n") == "\t".join(ASSIGNMENT_COLUMNS).encode("utf-8")
+
+
 def write_assignment(output: Path, files: dict[str, str], force: bool) -> None:
     """Write the agent TSVs. Those of another assignment are never mixed in or replaced
-    unasked: agents may be working from them."""
-    old = sorted(path for path in output.glob("agent-*.tsv")
-                 if re.fullmatch(r"agent-\d+(-.+)?\.tsv", path.name))
+    unasked: agents may be working from them. Any other file is never touched."""
+    old = sorted(path for path in output.glob("agent-*.tsv") if is_assignment(path))
+    taken = [name for name in files if (output / name).exists() and not is_assignment(output / name)]
+    if taken:
+        raise ValueError(
+            f"{output} has {', '.join(taken)}, which assign did not write; nothing was written. "
+            "Move it away or use another --output"
+        )
     if {path.name: path.read_bytes() for path in old} == {
         name: text.encode("utf-8") for name, text in files.items()
     }:

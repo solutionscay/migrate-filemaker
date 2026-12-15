@@ -521,6 +521,26 @@ class SeveralCatalogsTests(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in (self.root / "out").iterdir()),
                          ["agent-01.tsv", "agent-notes.tsv"])
 
+    def test_assign_force_deletes_only_assignment_files(self):
+        self.ok(*self.assign(2, "scripts", "layouts"))
+        notes = self.root / "out" / "agent-01-notes.tsv"
+        notes.write_text("note\tvalue\nkeep\tme\n", encoding="utf-8")
+        out = self.ok(*self.assign(1, "layouts"), "--force")
+        self.assertEqual(out.count("deleted "), 2, out)
+        self.assertEqual(notes.read_text(encoding="utf-8"), "note\tvalue\nkeep\tme\n")
+        self.assertEqual(sorted(p.name for p in (self.root / "out").iterdir()),
+                         ["agent-01-notes.tsv", "agent-01.tsv"])
+
+    def test_assign_refuses_a_name_taken_by_another_file(self):
+        self.ok(*self.assign(1, "scripts"))
+        (self.root / "out" / "agent-02-scripts.tsv").write_text("note\n", encoding="utf-8")
+        before = {p.name: p.read_bytes() for p in (self.root / "out").iterdir()}
+        for force in ([], ["--force"]):
+            with self.subTest(force=force):
+                self.assertIn("agent-02-scripts.tsv, which assign did not write",
+                              self.fails(*self.assign(2, "layouts", "scripts"), *force))
+                self.assertEqual({p.name: p.read_bytes() for p in (self.root / "out").iterdir()}, before)
+
 
 class GuidanceRegressionTests(unittest.TestCase):
     def read_scope(self):
