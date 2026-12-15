@@ -795,7 +795,7 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
 
     def test_pathList_entries_split_without_breaking_spaced_names(self):
         self.assertEqual(
-            parse_ddr.split_path_list("file:My Data fmnet:/*/My Data\nfilemac:/<volume>/x/Data.fmp12"),
+            parse_ddr.path_entries("file:My Data fmnet:/*/My Data\nfilemac:/<volume>/x/Data.fmp12"),
             ["file:My Data", "fmnet:/*/My Data", "filemac:/<volume>/x/Data.fmp12"])
         self.assertEqual(parse_ddr.path_target_name("fmnet:/*/My Data"), "My Data")
 
@@ -815,7 +815,7 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
         ]
         for value, target in shapes:
             with self.subTest(value=value):
-                self.assertEqual(parse_ddr.split_path_list(value), [value])
+                self.assertEqual(parse_ddr.path_entries(value), [value])
                 self.assertEqual(parse_ddr.path_target_name(value), target)
 
     def test_path_without_a_scheme_resolves_by_its_last_segment(self):
@@ -838,6 +838,14 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
         for xml, paths in shapes.items():
             with self.subTest(xml=xml):
                 self.assertEqual(parse_ddr.reference_paths(ET.fromstring(xml)), paths)
+
+    def test_separate_path_elements_are_never_one_name(self):
+        import xml.etree.ElementTree as ET
+        fr = ET.fromstring('<FileReference id="1" name="A"><PathList><Path>file:Back</Path>'
+                           '<Path>$$Old</Path></PathList></FileReference>')
+        ui = _StubFile("UI.fmp12", [{"name": "X", "paths": parse_ddr.reference_paths(fr)}])
+        m = parse_ddr.DDRMerger([ui, _StubFile("Back.fmp12"), _StubFile("Back $$Old.fmp12")])
+        self.assertEqual(m._resolve_external_ref("UI.fmp12", "X"), "Back.fmp12")
 
     def test_link_attribute_is_kept_on_the_data_source(self):
         import xml.etree.ElementTree as ET
@@ -863,8 +871,61 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
 
     def test_multi_entry_pathList_keeps_spaced_names_and_drive_letters(self):
         value = "file:Name Name\nfmnet:/192.0.2.4/Name Name filewin:/C:/dir name/Name"
-        self.assertEqual(parse_ddr.split_path_list(value),
+        self.assertEqual(parse_ddr.path_entries(value),
                          ["file:Name Name", "fmnet:/192.0.2.4/Name Name", "filewin:/C:/dir name/Name"])
+
+    def test_a_variable_at_the_end_of_an_entry_can_be_left_out_of_the_name(self):
+        for value, entries, names in (
+            ("file:Back $$BackPath", ["file:Back $$BackPath"], ["Back $$BackPath", "Back"]),
+            ("$BackPath file:Back", ["$BackPath", "file:Back"], ["Back"]),
+            ("file:My Back $$A $$B", ["file:My Back $$A $$B"], ["My Back $$A $$B", "My Back $$A", "My Back"]),
+            ("file:Back $$A fmnet:/example/Back", ["file:Back $$A", "fmnet:/example/Back"],
+             ["Back $$A", "Back", "Back"]),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(parse_ddr.path_entries(value), entries)
+                self.assertEqual([name for _, name in parse_ddr.path_targets(entries)], names)
+
+    def test_a_dollar_inside_a_path_stays_in_the_name(self):
+        for value, name in (("file:Back $Archive.fmp12", "Back $Archive.fmp12"), ("file:$$Folder/Back", "Back"),
+                            ("file:Cost $5 List", "Cost $5 List"), ("file:Back $Old Copy", "Back $Old Copy"),
+                            ("file:Back $$A $B.fmp12", "Back $$A $B.fmp12"),
+                            ('filewin:/C:/"Space $Team"/Back.fmp12', "Back.fmp12"),
+                            ('filewin:/C:/"A $B $C"/Back.fmp12', "Back.fmp12")):
+            for entry, names in ((value, [name]), (f"{value} $$BackPath", [f"{name} $$BackPath", name])):
+                with self.subTest(entry=entry):
+                    self.assertEqual(parse_ddr.path_entries(entry), [entry])
+                    self.assertEqual(list(parse_ddr.path_targets([entry])), [(entry, n) for n in names])
+
+    def test_a_path_list_never_resolves_through_a_variable(self):
+        for value, files, expected in (
+            ("file:Back $$BackPath", ["Back"], "Back"),
+            ("file:Absent $$BackPath", ["$$BackPath"], None),
+            ("$$BackPath", ["$$BackPath"], None),
+            ("file:$$BackPath", ["$$BackPath"], None),
+            ("file:$5 List", ["$5 List"], "$5 List"),  # no variable: a name cannot start with a digit
+            ("file:$Archive Copy.fmp12", ["$Archive Copy"], "$Archive Copy"),
+            ("file:$Archive.fmp12", ["$Archive"], "$Archive"),
+            ("$$BackPath file:Back", ["$$BackPath", "Back"], "Back"),
+            # The whole text is the name of a file of the set.
+            ("file:Back $Archive.fmp12", ["Back", "Back $Archive"], "Back $Archive"),
+            ("file:Back $Archive.fmp12", ["Back"], None),
+            ("file:Back $$Old", ["Back", "Back $$Old"], "Back $$Old"),
+            ("file:Back $$A $$B", ["Back", "Back $$A $$B"], "Back $$A $$B"),
+            ("file:Back $$A $$B", ["Back", "Back $$A"], "Back $$A"),
+            ("file:Back $$A $$B", ["Back $$A"], "Back $$A"),
+            ("file:Back $$A $$B", ["Back", "$$A", "$$B", "$$A $$B"], "Back"),
+            ("$$A $$B", ["$$A", "$$B", "$$A $$B"], None),
+            ("file:$$A $$B", ["$$A", "$$B", "$$A $$B"], None),
+            # A line break ends an entry: the two lines are never one name.
+            ("file:Back\n$$Old", ["Back", "Back $$Old"], "Back"),
+            ("file:Back\n$$Old", ["Back $$Old"], None),
+        ):
+            with self.subTest(value=value, files=files):
+                ui = _StubFile("UI.fmp12", [{"name": "X", "paths": parse_ddr.path_entries(value)}])
+                m = parse_ddr.DDRMerger([ui, *(_StubFile(f"{name}.fmp12") for name in files)])
+                self.assertEqual(m._resolve_external_ref("UI.fmp12", "X"), expected and f"{expected}.fmp12")
+        self.assertEqual(list(parse_ddr.path_targets([""])), [])
 
     def test_alias_resolves_through_its_path(self):
         ui = _StubFile("UI.fmp12", [{"name": "Backend", "paths": ["file:Data"]}])

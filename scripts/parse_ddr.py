@@ -1251,18 +1251,20 @@ class DDRFile:
 
 # Each pathList entry starts with a scheme: file:, fmnet:, filemac:, filewin:...
 _PATH_ENTRY_START = re.compile(r"[\r\n]+|\s+(?=[A-Za-z][A-Za-z0-9]*:)")
+# Variables that hold a path ($$BackPath), and the white space before each that ends an entry.
+_VARIABLES = re.compile(r"\$\$?[^\W\d]\w*(?:\s+\$\$?[^\W\d]\w*)*")
+_LAST_VARIABLES = re.compile(rf"\s+(?={_VARIABLES.pattern}\Z)")
 _PATH_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9]*:")
 
 
-def split_path_list(value):
+def path_entries(value):
     """Split a FileReference pathList into its entries, in FM's try order.
 
     Entries are split on line breaks, or on whitespace that is followed by a
-    scheme prefix, so a file name with a space in it stays whole.
+    scheme prefix, so a file name with a space in it stays whole. So does
+    `file:Back $$Old`: a path and a variable, or one name (see path_targets).
     """
-    if not value:
-        return []
-    return [p.strip() for p in _PATH_ENTRY_START.split(value.strip()) if p.strip()]
+    return [p.strip() for p in _PATH_ENTRY_START.split(value or "") if p.strip()]
 
 
 def reference_paths(fr):
@@ -1274,13 +1276,13 @@ def reference_paths(fr):
       - <PathList><Path>file:Data</Path></PathList> children, shown by older
         docs and not seen in a real DDR; read in case some version emits it.
     """
-    paths = split_path_list(fr.get("pathList", ""))
+    paths = path_entries(fr.get("pathList", ""))
     path_list = fr.find("PathList")
     if path_list is not None:
         for p in path_list.findall("Path"):
             if p.text and p.text.strip():
                 paths.append(p.text.strip())
-    paths.extend(split_path_list(fr.findtext("UniversalPathList", "")))
+    paths.extend(path_entries(fr.findtext("UniversalPathList", "")))
     return paths
 
 
@@ -1289,6 +1291,18 @@ def path_target_name(path):
     target = _PATH_SCHEME.sub("", path.strip(), count=1).rstrip("/\\")
     target = re.split(r"[/\\]", target)[-1].strip()
     return target
+
+
+def path_targets(paths):
+    """(entry, file name) for each file that an entry can mean, in try order: the whole
+    entry, then without its last variable, and so on. Variables alone name no file,
+    because the DDR does not say what they hold."""
+    for path in paths or []:
+        cuts = [m.start() for m in _LAST_VARIABLES.finditer(path)]
+        for end in [len(path), *reversed(cuts)]:
+            name = path_target_name(path[:end])
+            if name and not _VARIABLES.fullmatch(name):
+                yield path, name
 
 
 _FM_EXTENSIONS = (".fmp12", ".fp7", ".fp5", ".fp3", ".fmp")
@@ -1340,8 +1354,8 @@ class DDRMerger:
     def _resolve_paths(self, paths):
         """Resolution record from the first path entry that matches a parsed
         file (FM opens the first that exists), or None when none matches."""
-        for path in paths or []:
-            hits = self._match_known_files(path_target_name(path))
+        for path, name in path_targets(paths):
+            hits = self._match_known_files(name)
             if len(hits) == 1:
                 return {"resolved_to": hits[0], "resolved_via": "path", "matched_path": path}
             if hits:

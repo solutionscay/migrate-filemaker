@@ -42,6 +42,8 @@ python3 "$SKILL_DIR/scripts/explode_ddr.py" "$RAW_DIR" "$OUT_DIR/objects"
 - It also lists FileMaker's own text markers for a deleted target that no reference explains (status `marker`). A marker row has no id, because the DDR keeps none, and its object file has no `ref=` marker. The match needs one capitalized word (`<Field Missing>`, `<Table Missing>`, `<File Missing>`, `<Function Missing>`) or exactly `<unknown>`. Forms such as `<Value List Missing>`, and marker text in other languages, give no row.
 - Commented-out code is excluded: a marker in it is not a reference and has no row. The run prints how many it skipped, and the object file still shows the calculation as written.
 - The file is not proof that nothing else is missing, because marker rows come from text matching. `objects/LEGEND.md` gives the rules and limits.
+- In a script, a step's text can run over several lines. Each line after the first starts with `| `, so it cannot be taken for an option line (a called script, a field, a file reference) under the step.
+- A migration whose script objects have no `# step text:` header line was exploded by an older version. Explode the DDR again, snapshot the catalogs again, and classify the stale rows again, before you go on: [reference/explorer-contract.md](reference/explorer-contract.md), "Objects from an older explode_ddr.py", gives the steps and the kinds whose hashes change.
 - The run stops with an error if any calculation or attribute check fails. Fix the extraction before going on.
 - Object files carry every value as the DDR has it, with two exceptions: a home folder name in a path becomes `<user>`, and the `# host:` line of `file/0-options.txt` holds the FileMaker file name, not the folder the file was open from. `objects/LEGEND.md` says so. Account names, servers, e-mail addresses and URLs stay as the DDR has them.
 
@@ -79,7 +81,8 @@ python3 "$SKILL_DIR/scripts/catalog_contract.py" assign --agents 20 --output "$O
 - `assign` has no line limit. It prints the lines of each agent; run it with more or fewer `--agents` when the shares do not suit you.
 - One `--output` folder holds one assignment. `assign` stops when the folder holds another one. Use another folder, or `--force` to delete the old agent TSVs, but not while agents work from them. It never deletes or replaces a file that `assign` did not write.
 - Each agent proves its own share with `verify --assignment <its tsv>` before it reports. This checks the agent's batches of every catalog in the TSV.
-- An agent may use a helper script to pre-fill mechanical columns (counts, callers, census lines). It still reads each object and writes the meaning, purpose and target columns itself.
+- Before you start the agents, run `python3 "$SKILL_DIR/scripts/prefill.py" "$OUT_DIR/objects" --output "$OUT_DIR/explorers/prefill.json"` once. It works out `calls`, `callers` and `external` for every script, and the portal and lookup occurrences of every layout. The script and graph workflows say how to use it. It writes no CSV, and it never replaces another result without `--force`.
+- An agent may use a helper script of its own for other mechanical columns (counts, census lines). Keep its output in a folder of that agent, so that agents do not overwrite each other's files. The agent still reads each object and writes the meaning, purpose and target columns itself.
 - Ask each agent to report skill problems it hit. Fix the workflow before the next run, not during one: a changed object file changes its hash and voids its row.
 
 ## Step 4: Discovery questions

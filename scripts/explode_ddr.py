@@ -38,7 +38,7 @@ from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from parse_ddr import (  # noqa: E402
-    USER, _strip_fm_extension, find_ddr_reports, parse_xml, path_target_name, redact,
+    USER, _strip_fm_extension, find_ddr_reports, parse_xml, path_targets, redact,
     reference_paths,
 )
 
@@ -136,6 +136,8 @@ PRINTS_AS = {
 # The parts of a calculation or step text that are not code: strings and comments.
 _NOT_CODE = re.compile(r'''"(?:\\.|[^"\\])*"?|“[^”]*”?|//[^\r\n]*|/\*.*?(?:\*/|\Z)''', re.S)
 
+# In a script's header. A record line under a step starts with a tag, never with "|".
+STEP_TEXT_NOTE = 'step text: under a step, a line that starts with "| " continues the text of the step'
 
 SLUG_BYTES = 200  # under the 255-byte name limit, with room for id prefix and hash suffix
 
@@ -749,8 +751,8 @@ class Exploder:
         ds = cat.data_sources.get(ds_id)
         if ds is None:
             return None
-        for p in reference_paths(ds):
-            target = self.catalogs.get(_strip_fm_extension(path_target_name(p)).lower())
+        for _, name in path_targets(reference_paths(ds)):
+            target = self.catalogs.get(_strip_fm_extension(name).lower())
             if target is not None:
                 return target
         return None
@@ -881,7 +883,7 @@ class Exploder:
                 text = text[2:].lstrip()
             first, *rest = lines_of(text)
             body.append(f"{n:>4} {'   ' if on else '// '}{first}")
-            body += [f"{'':>4}    {ln}" for ln in rest]
+            body += [f"{'':>8}| {ln}" for ln in rest]
             # Options StepText does not show (restored find requests, sort keys, import maps,
             # file references, script/layout ids), each calculation StepText leaves out or
             # truncates, and the refs of every calculation in the step.
@@ -897,6 +899,7 @@ class Exploder:
         extra = [f"steps: {len(steps)} ({disabled} disabled)", f"options: {options}"]
         if groups:
             extra.append(f"folder group: {groups[-1]}")
+        extra.append(STEP_TEXT_NOTE)
         self.write(src, "scripts", sc.get("id"), sc.get("name"), folder,
                    f"ScriptCatalog/Script[@id={sc.get('id')}]", extra, body)
 
@@ -1081,8 +1084,12 @@ class Exploder:
             "- A custom function can have the name of a built-in function. The DDR can then type a",
             "  call to it as the built-in: `fn:<Name>`, not `cf:<name>`. Also grep `fn:<Name>`",
             "  (case-insensitive) and read the call to decide which one it is.",
-            "- In a script, a step's text can run over several lines; the continuation lines have",
-            "  the same indent as the option lines under the step.",
+            "- In a script, a step's text can run over several lines. Each line after the first",
+            "  starts with `| ` in the column where the option lines under the step start. An option",
+            "  line never starts with `|` there, so a text that reads `Script id=5` is not a record.",
+            "  A `|` further to the right belongs to the option above it (a calculation or a long",
+            "  value). A script file without a `# step text:` header line comes from an older",
+            "  explode_ddr.py: its text lines have no `|`, and look the same as option lines.",
             "- Script step options name fields as `Field table=<TO> id=<n> repetition=<r> name=<f>`.",
             "  `Field table=\"\" id=0 ref=none` is an empty slot (for example an unused dialog input).",
             "- A trigger's or button's parameter sits under its `Script` line.",

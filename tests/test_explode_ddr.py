@@ -437,6 +437,81 @@ PLANTED = "".join(["plant", "ed", "person"])
 SPACED = PLANTED + " " + "".join(["sur", "name"])
 
 
+class StepTextLineTest(unittest.TestCase):
+    """A step text can hold a line that reads as a record. The two must not look the same."""
+
+    def test_a_text_line_has_a_mark_that_no_record_has(self):
+        with open(os.path.join(HERE, "fixtures", "prefill", "Front.xml"), encoding="utf-16") as fh:
+            text = fh.read()
+        step = "<StepText>Perform Script [ “Shared Name” ]</StepText>"
+        self.assertIn(step, text)
+        text = text.replace(step, "<StepText>Perform Script [ “Shared Name”; Parameter: &quot;a\r"
+                                  "Script id=5 name=Orphan\n\n  b&quot; ]</StepText>", 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "objects")
+            explode([write_ddr(tmp, text, "Front.xml")], out)
+            script = read_text(out, "Front.fmp12/scripts/1-Start.txt")
+            with open(os.path.join(out, "LEGEND.md"), encoding="utf-8") as fh:
+                legend = fh.read()
+        self.assertIn('   1    Perform Script [ “Shared Name”; Parameter: "a\n'
+                      "        | Script id=5 name=Orphan\n        | \n        |   b\" ]\n"
+                      '        Script id=2 name="Shared Name"\n', script)
+        self.assertIn(f"\n# {explode_ddr.STEP_TEXT_NOTE}\n", script.split("\n\n")[0] + "\n")
+        self.assertIn("# step text:", legend)
+
+    def test_no_record_starts_with_the_mark(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for n, paths in enumerate(([FIXTURE], sorted(glob.glob(os.path.join(TWO_FILE, "*.xml"))),
+                                       sorted(glob.glob(os.path.join(HERE, "fixtures", "prefill", "*.xml"))),
+                                       [write_ddr(tmp, GAPS, "Gaps.xml")])):
+                out = os.path.join(tmp, f"objects{n}")
+                explode(paths, out)
+                for name, text in read_all(out).items():
+                    if f"{os.sep}scripts{os.sep}" in name:
+                        # These fixtures have no step text of more than one line.
+                        self.assertNotIn("\n        |", text, name)
+
+
+class DataSourceVariableTest(unittest.TestCase):
+    """A data source path list can hold a path and a variable: file:Back $$BackPath."""
+
+    def test_a_target_in_the_set_is_not_external(self):
+        fixture = os.path.join(HERE, "fixtures", "prefill")
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "objects")
+            explode(sorted(glob.glob(os.path.join(fixture, "*.xml"))), out)
+            text = read_text(out, "Front.fmp12/scripts/2-Shared_Name.txt")
+        self.assertIn("        Script id=3 name=Sync in=Back.fmp12\n", text)
+        self.assertIn("        Script id=5 name=Export ref=external\n", text)  # only $$OtherPath
+
+    def test_a_name_with_a_dollar_and_a_variable_are_not_mixed(self):
+        folder = os.path.join(HERE, "fixtures", "prefill")
+        with open(os.path.join(folder, "Front.xml"), encoding="utf-16") as fh:
+            front = fh.read()
+        with open(os.path.join(folder, "Back.xml"), encoding="utf-16") as fh:
+            back = fh.read()
+        for paths, files, expected in (
+            ("file:Back $Archive.fmp12", ["Back", "Back $Archive"], "in=Back_Archive.fmp12"),
+            ("file:Back $Archive.fmp12", ["Back"], "ref=external"),
+            ("file:Back $$Old", ["Back", "Back $$Old"], "in=Back_Old.fmp12"),
+            ("file:Back $$Old $$BackPath", ["Back", "Back $$Old"], "in=Back_Old.fmp12"),
+            ("file:Back $$Old $$BackPath", ["Back $$Old"], "in=Back_Old.fmp12"),
+            ("file:Absent $$BackPath", ["$$BackPath"], "ref=external"),
+            ("file:Back $$BackPath", ["Back", "$$BackPath"], "in=Back.fmp12"),
+            ("file:Back&#10;$$Old", ["Back", "Back $$Old"], "in=Back.fmp12"),
+            ("file:$Archive Copy.fmp12", ["$Archive Copy"], "in=Archive_Copy.fmp12"),
+            ("$$BackPath file:Back", ["$$BackPath", "Back"], "in=Back.fmp12"),
+        ):
+            with self.subTest(paths=paths, files=files), tempfile.TemporaryDirectory() as tmp:
+                self.assertIn('pathList="file:Back $$BackPath"', front)
+                ddr = [write_ddr(tmp, front.replace('"file:Back $$BackPath"', f'"{paths}"'), "Front.xml")]
+                ddr += [write_ddr(tmp, back.replace('name="Back.fmp12"', f'name="{name}.fmp12"'), f"{n}.xml")
+                        for n, name in enumerate(files)]
+                explode(ddr, os.path.join(tmp, "objects"))
+                text = read_text(os.path.join(tmp, "objects"), "Front.fmp12/scripts/2-Shared_Name.txt")
+                self.assertIn(f"        Script id=3 name=Sync {expected}\n", text)
+
+
 def posix(*parts):
     return "/" + "/".join(parts)
 

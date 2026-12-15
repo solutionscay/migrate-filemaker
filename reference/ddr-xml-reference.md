@@ -6,6 +6,14 @@ This document describes the XML paths and structure of a FileMaker Pro Database 
 
 `explode_ddr.py RAW_DIR OBJECTS` writes one text file per catalog item under each `<File>`, at `OBJECTS/<file>/<kind>/<id>-<name>.txt`, and lists them all in `OBJECTS/index.tsv` (`file, kind, id, name, folder, path, sha256, lines`). Each file starts with a header (`# <kind> <id>: <name>`, `# file:`, `# folder:` when the item is in a folder, `# source:` with the XML path) and then shows the element tree as indented `Tag attr=value` lines.
 
+A script shows each step as `<n>    <step text>`, with its records (`Script id=`, `Field table=`, `Calculation:` ...) on lines indented by 8 spaces. Each further line of a step text is also indented by 8 spaces and then starts with `| `. A record starts with an XML tag name, `(inactive)` or `refs:` in that column, never with `|`, so the two cannot be confused whatever the text holds. The `# step text:` header line marks files in this format:
+
+```text
+   1    Perform Script [ “Save”; Parameter: "first line
+        | Script id=5 name=Orphan" ]
+        Script id=2 name=Save
+```
+
 | XML catalog | Kind folder | One file per |
 |---|---|---|
 | `BaseTableCatalog` | `tables` | base table, with every field and its options |
@@ -651,7 +659,19 @@ What the scripts write from these paths: `explode_ddr.py` keeps each path but wr
 
 One helper, `reference_paths()`, reads a `FileReference`'s paths in any of three shapes: the `pathList` attribute (the catalog), the text of a `UniversalPathList` child (External value lists), and `PathList > Path` children (older docs; not seen in a real DDR).
 
-Evidence: the `FileReference` entries in the real multi-file DDR sets seen so far all use the attribute, and each holds exactly one entry. Shapes seen (placeholder names): `file:Name`, `file:Name Name`, `file:Name.ext`, `fmnet:/<host>/Name`, `fmnet:/192.0.2.4/Name Name Name`, `filewin:/C:/dir/dir/Name`, and `filemac:`-style paths with spaces in folder names. No real DDR has shown how several entries are separated inside the one attribute. The parser splits on line breaks, and on whitespace that is followed by a scheme prefix, so a name or folder with a space stays whole. A real DDR also showed one path with no scheme (comment on issue #2). The parser resolves such a path by its last segment, like any other.
+Evidence: the `FileReference` entries in the real multi-file DDR sets all use the attribute, and in most each holds exactly one entry. Shapes seen (placeholder names): `file:Name`, `file:Name Name`, `file:Name.ext`, `fmnet:/<host>/Name`, `fmnet:/192.0.2.4/Name Name Name`, `filewin:/C:/dir/dir/Name`, and `filemac:`-style paths with spaces in folder names. A later set has two entries in one attribute, separated by a space: a path and a variable that holds one, in either order (`file:Name $$Variable`, `$Variable file:Name`). The parser splits on line breaks, and on whitespace that is followed by a scheme prefix, so a name or folder with a space stays whole. A real DDR also showed one path with no scheme (comment on issue #2). The parser resolves such a path by its last segment, like any other.
+
+Both scripts match an entry to the files of the DDR set in the same way:
+
+1. The whole entry, as a file name: `file:Back $Archive.fmp12` is the file `Back $Archive.fmp12`.
+2. If no file has that name and the entry ends in a variable after a space, the part before that variable, and so on, one variable at a time. So the longest name wins: `file:Back $$Archive $$Fallback` is `Back $$Archive.fmp12` when the set has that file, else `Back.fmp12`.
+3. An entry that is only variables (`$$BackPath`, `file:$$BackPath`, `$$A $$B`) matches no file, because the DDR does not say what they hold.
+4. When no entry matches, the target is unresolved (`ref=external` in the object files).
+
+Line breaks and separate `Path` elements always end an entry. A target found through a list with a variable is inferred, not certain. The DDR cannot show these two cases:
+
+- `file:Back $$BackPath` is one literal name, and that file was not exported. The target then says `Back.fmp12`, which is another file.
+- In `$$BackPath file:Back`, FileMaker tries the variable first. The target says `Back.fmp12`, the fixed fallback. The file that opens at run time can be another one.
 
 ### OdbcDataSource entries (external non-FM databases)
 
