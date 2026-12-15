@@ -507,7 +507,7 @@ class SeveralCatalogsTests(unittest.TestCase):
             "agent-01-layouts.tsv", "agent-02-layouts.tsv", "agent-03-scripts.tsv",
             "agent-04-scripts.tsv", "agent-05-tables.tsv", "agent-06-value-lists.tsv"])
 
-    def test_assign_merges_the_smallest_explorers_whole_when_agents_are_few(self):
+    def test_assign_packs_whole_explorers_heaviest_first_when_agents_are_few(self):
         out = self.ok(*self.assign(3, *self.KINDS))
         result, batches = self.assigned()
         self.assertEqual(batches, 7)
@@ -568,6 +568,27 @@ class SeveralCatalogsTests(unittest.TestCase):
                 self.assertIn("agent-02-scripts.tsv, which assign did not write",
                               self.fails(*self.assign(2, "layouts", "scripts"), *force))
                 self.assertEqual({p.name: p.read_bytes() for p in (self.root / "out").iterdir()}, before)
+
+    def test_assign_refuses_a_symlink_at_a_target_name_before_it_deletes(self):
+        self.ok(*self.assign(2, "scripts", "layouts"))
+        out, target = self.root / "out", self.root / "elsewhere.tsv"
+        before = {p.name: p.read_bytes() for p in out.iterdir()}
+        link = out / "agent-01.tsv"
+        try:
+            link.symlink_to(target)
+        except OSError as error:
+            self.skipTest(f"no symlinks here: {error}")
+        # First dangling, then to a real assignment outside the folder.
+        for content in (None, before["agent-01-scripts.tsv"]):
+            if content is not None:
+                target.write_bytes(content)
+            for force in ([], ["--force"]):
+                with self.subTest(dangling=content is None, force=force):
+                    self.assertIn("agent-01.tsv, which assign did not write",
+                                  self.fails(*self.assign(1, "layouts"), *force))
+                    self.assertTrue(link.is_symlink())
+                    self.assertEqual(target.read_bytes() if target.exists() else None, content)
+                    self.assertEqual({p.name: p.read_bytes() for p in out.iterdir() if p != link}, before)
 
 
 class GuidanceRegressionTests(unittest.TestCase):

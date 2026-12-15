@@ -391,8 +391,11 @@ def assign(args: argparse.Namespace) -> int:
 
 
 def is_assignment(path: Path) -> bool:
-    """Whether assign wrote this file: its name and its header line must both say so."""
-    if not re.fullmatch(r"agent-\d+(-.+)?\.tsv", path.name) or not path.is_file():
+    """Whether assign wrote this file: its name and its header line must both say so. assign
+    writes no symlinks, so a symlink is never one, whatever it points to."""
+    if not re.fullmatch(r"agent-\d+(-.+)?\.tsv", path.name):
+        return False
+    if path.is_symlink() or not path.is_file():
         return False
     with path.open("rb") as handle:
         return handle.readline().rstrip(b"\r\n") == "\t".join(ASSIGNMENT_COLUMNS).encode("utf-8")
@@ -402,7 +405,9 @@ def write_assignment(output: Path, files: dict[str, str], force: bool) -> None:
     """Write the agent TSVs. Those of another assignment are never mixed in or replaced
     unasked: agents may be working from them. Any other file is never touched."""
     old = sorted(path for path in output.glob("agent-*.tsv") if is_assignment(path))
-    taken = [name for name in files if (output / name).exists() and not is_assignment(output / name)]
+    # lexists, not exists: a dangling symlink takes the name too, and a write would follow it.
+    taken = [name for name in files
+             if os.path.lexists(output / name) and not is_assignment(output / name)]
     if taken:
         raise ValueError(
             f"{output} has {', '.join(taken)}, which assign did not write; nothing was written. "
