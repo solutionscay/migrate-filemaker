@@ -6,6 +6,8 @@ import io
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -493,6 +495,149 @@ class GuidanceRegressionTests(unittest.TestCase):
         auth = (ROOT / "templates" / "08_auth_roles.md").read_text(encoding="utf-8")
         self.assertNotIn("record.assigned_to", auth)
 
+
+POLICY = "The raw DDR stays out of git; the parsed objects (`migration/objects/`) are committed."
+
+
+class CommitPolicyGuidanceTests(unittest.TestCase):
+    """The skill, the READMEs, the contract, the workflows and the templates teach one commit
+    policy and root-relative paths, so that agents write no machine path into a file."""
+
+    def read(self, relative):
+        return (ROOT / relative).read_text(encoding="utf-8")
+
+    def test_one_policy_in_skill_readme_and_runbook(self):
+        for relative in ("SKILL.md", "README.md", "templates/03_migration_plan.md"):
+            self.assertIn(POLICY, self.read(relative), relative)
+        self.assertIn("DDR の元データは git に入れません。分解したオブジェクト (`migration/objects/`) はコミットします。",
+                      self.read("README.ja.md"))
+        for relative in ("SKILL.md", "README.md", "README.ja.md", "templates/03_migration_plan.md"):
+            text = self.read(relative)
+            for stricter in ("Keep both out of version control", "どちらもバージョン管理に入れない",
+                             "Never commit raw DDR exports", "private repository"):
+                self.assertNotIn(stricter, text, relative)
+
+    def test_paths_are_root_relative_and_skill_dir_stays_on_the_machine(self):
+        skill = self.read("SKILL.md")
+        contract = self.read("reference/explorer-contract.md")
+        self.assertIn('RAW_DIR="filemaker-source/ddr"', skill)
+        self.assertIn('OUT_DIR="migration"', skill)
+        self.assertIn("Run every command from the root of the migration repository", skill)
+        self.assertIn("Never write its expanded value", skill)
+        self.assertIn("Run every command from the root of the migration repository", contract)
+        self.assertIn("from the same repository root that `assign` ran from", contract)
+        for path in [ROOT / "SKILL.md", ROOT / "reference" / "explorer-contract.md",
+                     *sorted((ROOT / "workflows").glob("*.md"))]:
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("/path/to/", text, path.name)
+            if path.parent.name == "workflows":
+                self.assertIn("run its commands from the migration repository root", text, path.name)
+        self.assertNotIn("Copy FileMaker names, ids and paths", skill)
+        self.assertIn("write its file name (`Data.fmp12`)", skill)
+
+    def test_artifacts_cite_relative_paths_and_no_account_details(self):
+        self.assertNotIn("(folder, date", self.read("templates/00_app_summary.md"))
+        self.assertIn("--   objects: objects/index.tsv", self.read("templates/04_database_schema.sql"))
+        self.assertIn("relative link to a reviewed image", self.read("templates/06_ui_spec.md"))
+        self.assertIn("do not copy people's names or e-mail addresses", self.read("templates/08_auth_roles.md"))
+        self.assertIn("counts and content hashes only", self.read("templates/03_migration_plan.md"))
+        self.assertIn("not the folder, volume or host path", self.read("workflows/fm-file-explorer.md"))
+        self.assertIn("Keep them in the identity columns", self.read("workflows/fm-security-explorer.md"))
+
+    def test_skill_has_the_commit_gate_and_the_publication_review(self):
+        skill = self.read("SKILL.md")
+        for phrase in ("## Before you commit, and before you publish",
+                       'python3 "$SKILL_DIR/scripts/leak_scan.py" --staged',
+                       "templates/migration.gitignore", ".git/hooks/pre-commit", ".leak-scan-allow",
+                       "objects/*/accounts/", "explorers/security/csv/", "Screenshots",
+                       "`leak_scan.py --staged` exits 0 for each commit"):
+            self.assertIn(phrase, skill)
+
+
+@unittest.skipUnless(shutil.which("git"), "git is not installed")
+class MigrationRootTests(unittest.TestCase):
+    """A migration repository set up as SKILL.md says: the ignore template, explode, snapshot,
+    assign and the verify loop run from its root, and nothing it writes holds a machine path."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "repo"
+        self.root.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        shutil.copy(ROOT / "templates" / "migration.gitignore", self.root / ".gitignore")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_py(self, script, *args):
+        run = subprocess.run([sys.executable, str(ROOT / "scripts" / script), *args],
+                             cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        return run.stdout
+
+    def ignored(self, relative):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not relative.endswith("/"):
+            path.write_text("x\n", encoding="utf-8")
+        run = subprocess.run(["git", "check-ignore", "-q", relative], cwd=self.root)
+        return run.returncode == 0
+
+    def test_ignore_template_keeps_source_data_out_and_migration_in(self):
+        for relative in ("filemaker-source/ddr/Mini.xml", "filemaker-source/saxml/Mini.xml",
+                         "filemaker-source/ddr/specs/00_topology.json", "migration/specs/x.json",
+                         "filemaker-source/exports/2026-01-02/Stocktakes.csv",
+                         "filemaker-source/containers/1/photo.jpg", "Mini.fmp12", "db/Old.fp7"):
+            with self.subTest(ignored=relative):
+                self.assertTrue(self.ignored(relative))
+        for relative in ("migration/objects/Mini.fmp12/scripts/1-Open.txt", "migration/objects/index.tsv",
+                         "migration/objects/LEGEND.md", "migration/objects/unresolved.tsv",
+                         "migration/explorers/scripts/catalog.json",
+                         "migration/explorers/scripts/csv/scripts/Mini.fmp12--0a1b2c3d/_root-001.csv",
+                         "migration/explorers/assignments/agent-01.tsv", "migration/plan/00_app_summary.md",
+                         "migration/data/export-manifest.csv"):
+            with self.subTest(tracked=relative):
+                self.assertFalse(self.ignored(relative))
+
+    def test_workflow_commands_from_the_root_write_no_machine_path(self):
+        raw = self.root / "filemaker-source" / "ddr"
+        raw.mkdir(parents=True)
+        shutil.copy(ROOT / "tests" / "fixtures" / "mini_ddr.xml", raw / "Mini.xml")
+        self.run_py("explode_ddr.py", "filemaker-source/ddr", "migration/objects")
+        catalogs = []
+        for name, kinds in (("scripts", ["scripts"]), ("security", ["privilege-sets", "accounts"])):
+            catalog = f"migration/explorers/{name}/catalog.json"
+            args = ["snapshot", "--objects", "migration/objects", "--output", catalog]
+            for kind in kinds:
+                args += ["--kind", kind]
+            self.run_py("catalog_contract.py", *args)
+            data = json.loads((self.root / catalog).read_text(encoding="utf-8"))
+            self.assertEqual(data["objects"], "../../objects")
+            CatalogContractTests.write_csvs(None, (self.root / catalog).parent, data["entries"])
+            catalogs.append(catalog)
+        args = ["assign", "--agents", "2", "--output", "migration/explorers/assignments"]
+        for catalog in catalogs:
+            args += ["--catalog", catalog]
+        self.run_py("catalog_contract.py", *args)
+        for tsv in sorted((self.root / "migration/explorers/assignments").glob("*.tsv")):
+            with tsv.open(newline="", encoding="utf-8") as handle:
+                names = {row["catalog"] for row in csv.DictReader(handle, delimiter="\t")}
+            self.assertTrue(names <= set(catalogs), names)
+            for name in names:  # the verify loop in reference/explorer-contract.md
+                self.run_py("catalog_contract.py", "verify", "--catalog", name,
+                            "--csv-root", str(Path(name).parent / "csv"),
+                            "--assignment", str(tsv.relative_to(self.root)))
+        written = "\n".join(p.read_text(encoding="utf-8") for p in (self.root / "migration").rglob("*")
+                            if p.is_file())
+        for machine in {str(self.root), str(self.root.resolve()), str(Path.home()), str(ROOT)}:
+            self.assertNotIn(machine, written)
+        subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
+        out = self.run_py("leak_scan.py", "--staged")
+        self.assertIn("0 finding(s)", out)
+        staged = subprocess.run(["git", "diff", "--cached", "--name-only"], cwd=self.root,
+                                capture_output=True, text=True, check=True).stdout
+        self.assertNotIn("filemaker-source/", staged)
+        self.assertIn("migration/objects/Mini.fmp12/accounts/2-fixture_account.txt", staged)
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 # Layout Explorer
 
-Kinds: `layouts`. One CSV row per layout file. The row covers every object's hide rule, conditional format, trigger, button, tooltip and portal filter. Follow [../reference/explorer-contract.md](../reference/explorer-contract.md).
+Kinds: `layouts`. One CSV row per layout file. The row covers every object's hide rule, conditional format, trigger, button, tooltip and portal filter. Follow [../reference/explorer-contract.md](../reference/explorer-contract.md) and run its commands from the migration repository root.
 
 ```bash
 python3 "$SKILL_DIR/scripts/catalog_contract.py" snapshot \

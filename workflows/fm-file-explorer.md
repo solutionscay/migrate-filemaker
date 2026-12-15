@@ -1,6 +1,6 @@
 # File Explorer
 
-Kinds: `file`, `data-sources`, `auth-files`, `base-directories`, and any kind in `objects/index.tsv` that no other explorer names. One CSV row per object file. Follow [../reference/explorer-contract.md](../reference/explorer-contract.md).
+Kinds: `file`, `data-sources`, `auth-files`, `base-directories`, and any kind in `objects/index.tsv` that no other explorer names. One CSV row per object file. Follow [../reference/explorer-contract.md](../reference/explorer-contract.md) and run its commands from the migration repository root.
 
 ```bash
 tail -n +2 "$OBJECTS/index.tsv" | cut -f2 | sort | uniq -c   # list every kind; add the unclaimed ones below
@@ -24,8 +24,8 @@ source_id,source_hash,kind,file,id,name,meaning,settings,references,target,open_
 ```
 
 - `meaning`: what the object does, in one or two sentences.
-- `settings`: options that change behavior, one per line (`OnFirstWindowOpen -> script 1`, `encryption on`, `minimum version 12`).
-- `references`: object file paths or other FileMaker files it points to, one per line. Mark a data source that resolves to no file in the index as `unresolved`.
+- `settings`: options that change behavior, one per line (`OnFirstWindowOpen -> script 1`, `encryption on`, `minimum version 12`). For an auto-login account write `auto-login: <category>` (`shared`, `person`, ...), not the account name.
+- `references`: object file paths (`objects/<path>`) or the file name of another FileMaker file it points to (`Data.fmp12`), one per line. Write a file name, not the folder, volume or host path of a `pathList`; the object file keeps the full path. Mark a data source that resolves to no file in the index as `unresolved`.
 - `target`: `startup-logic`, `integration`, `container-storage`, `deployment-setting`, `drop-candidate`, `unresolved`.
 
 ## Feeds

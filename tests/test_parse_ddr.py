@@ -795,8 +795,8 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
 
     def test_pathList_entries_split_without_breaking_spaced_names(self):
         self.assertEqual(
-            parse_ddr.split_path_list("file:My Data fmnet:/*/My Data\nfilemac:/HD/x/Data.fmp12"),
-            ["file:My Data", "fmnet:/*/My Data", "filemac:/HD/x/Data.fmp12"])
+            parse_ddr.split_path_list("file:My Data fmnet:/*/My Data\nfilemac:/<volume>/x/Data.fmp12"),
+            ["file:My Data", "fmnet:/*/My Data", "filemac:/<volume>/x/Data.fmp12"])
         self.assertEqual(parse_ddr.path_target_name("fmnet:/*/My Data"), "My Data")
 
     def test_every_real_pathList_shape_splits_to_one_entry_and_the_right_name(self):
@@ -811,7 +811,7 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
             ("fmnet:/192.0.2.4/Name", "Name"),
             ("fmnet:/192.0.2.4/Name Name Name", "Name Name Name"),
             ("filewin:/C:/dir/dir/dir/Name_Name", "Name_Name"),
-            ("filemac:/Disk Name/dir/dir/dir/Name", "Name"),
+            ("filemac:/<Disk Name>/dir/dir/dir/Name", "Name"),
         ]
         for value, target in shapes:
             with self.subTest(value=value):

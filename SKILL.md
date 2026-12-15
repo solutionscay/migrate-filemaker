@@ -11,16 +11,22 @@ Take the DDR apart into every object, read every object, and write the migration
 
 1. Record what the FileMaker solution does, as written, with the object file as evidence. Do not judge whether its logic is correct. That is not the job.
 2. Label each statement in an artifact as fact (from an object file), inference, product decision, or unavailable. Never invent behavior the DDR does not show.
-3. Raw DDR XML is client data. Keep it out of version control.
-4. Write the artifacts in the user's language. Keep these in English: template headings, CSV column names, and enum and code values (`fact`, `inference`, `drop-candidate`, `unused`, `none found`, `unresolved`, `none` and the like). Scripts and later steps match these strings exactly. Copy FileMaker names, ids and paths as the object file has them.
+3. The raw DDR stays out of git; the parsed objects (`migration/objects/`) are committed. Raw DDR XML is client data.
+4. Write the artifacts in the user's language. Keep these in English: template headings, CSV column names, and enum and code values (`fact`, `inference`, `drop-candidate`, `unused`, `none found`, `unresolved`, `none` and the like). Scripts and later steps match these strings exactly. Copy FileMaker names and ids as the object file has them. When an artifact names another FileMaker file, write its file name (`Data.fmp12`), not the folder, volume or host path it was opened from.
 
 ## Paths
 
+Run every command from the root of the migration repository, with these settings:
+
 ```bash
-SKILL_DIR="/path/to/migrate-filemaker"
-RAW_DIR="/path/to/ddr-export"        # the DDR XML files, plus Summary.xml when present
-OUT_DIR="/path/to/migration"         # everything this skill writes
+SKILL_DIR="<the folder the skill is installed in>"   # a setting of this machine
+RAW_DIR="filemaker-source/ddr"       # the DDR XML files, plus Summary.xml when present; git-ignored
+OUT_DIR="migration"                  # everything this skill writes; committed
 ```
+
+Before Step 1, copy [templates/migration.gitignore](templates/migration.gitignore) to the repository root as `.gitignore`, or add its lines to the one there. It ignores the raw DDR, Save-as-XML, specs, source databases, exported rows and container files, and keeps `migration/` trackable.
+
+`SKILL_DIR` belongs to the machine that runs the skill. Never write its expanded value, a home folder or any other absolute path into a file: not into an artifact, a CSV, a `--catalog` argument that `assign` stores, or a hand-off note for other agents. In a hand-off, give the settings above as written.
 
 ## Step 1: Extract everything
 
@@ -37,7 +43,7 @@ python3 "$SKILL_DIR/scripts/explode_ddr.py" "$RAW_DIR" "$OUT_DIR/objects"
 - Commented-out code is excluded: a marker in it is not a reference and has no row. The run prints how many it skipped, and the object file still shows the calculation as written.
 - The file is not proof that nothing else is missing, because marker rows come from text matching. `objects/LEGEND.md` gives the rules and limits.
 - The run stops with an error if any calculation or attribute check fails. Fix the extraction before going on.
-- Object files carry every value exactly as the DDR has it.
+- Object files carry every value as the DDR has it, with two exceptions: a home folder name in a path becomes `<user>`, and the `# host:` line of `file/0-options.txt` holds the FileMaker file name, not the folder the file was open from. `objects/LEGEND.md` says so. Account names, servers, e-mail addresses and URLs stay as the DDR has them.
 
 The object files are the reading surface. Find usage with `grep -rl 'Invoices::total#' "$OUT_DIR/objects"`, then read the hits in full.
 
@@ -66,6 +72,7 @@ python3 "$SKILL_DIR/scripts/catalog_contract.py" assign --agents 20 --output "$O
   --catalog "$OUT_DIR/explorers/layouts/catalog.json" --catalog ...
 ```
 
+- Run `assign` from the repository root with these relative paths. Each TSV's `catalog` column keeps the path as given, and the verify loop in the contract reads it from the same root.
 - `assign` packs whole batches into agents of near-equal lines; one TSV per agent. About 20,000 object lines is a fair share for one agent. Pack one explorer per agent where you can, so each agent reads one workflow.
 - When the two rules conflict, apply them in this order. First, keep one explorer per agent. Second, merge small explorers into one agent only when each is far below the fair share. Third, split one explorer across agents only when it is far above the fair share.
 - Each agent proves its own share with `verify --catalog ... --csv-root ... --assignment <its tsv>` before it reports. `verify` takes one catalog and checks only that catalog's batches in the TSV. Run it once for each catalog in the TSV's `catalog` column.
@@ -117,8 +124,36 @@ Before you call the plan done, check that it rests on what the objects say, not 
 
 Write the result to `09_audit.md`. The operator decides which gaps matter. A gap the operator accepts stays listed and does not block the plan.
 
+## Before you commit, and before you publish
+
+Commit `migration/`: the objects, catalogs, CSVs, assignment TSVs and plan artifacts. Keep the raw DDR out of git.
+
+Before each commit, run the scan from the repository root:
+
+```bash
+python3 "$SKILL_DIR/scripts/leak_scan.py" --staged
+```
+
+It reads the staged files and lists each line or file name that holds a home folder, a path on a named macOS volume, a FileMaker server, an IP address, an e-mail address, this machine's user or host name, or an AWS key id. It never prints the value itself.
+
+- Exit 0: commit.
+- Exit 1: fix each line, for example with a relative path, a file name or `<user>`. When you reviewed a finding and keep it (a server the plan needs), add `<path glob> <category>` to `.leak-scan-allow` at the repository root.
+- Exit 2: a file could not be read, so the scan is incomplete. Fix that first.
+
+To run the scan on every commit, put `python3 <skill folder>/scripts/leak_scan.py --staged || exit 1` in `.git/hooks/pre-commit`. Git does not track that file, so the path stays on this machine.
+
+Before the repository is made public, review what a text scan cannot judge:
+
+- People's names and e-mail addresses in `objects/*/accounts/` (the file names too), `objects/index.tsv`, `objects/unresolved.tsv`, the catalogs and `explorers/security/csv/`.
+- Servers, paths and auto-login accounts in `data-sources/`, `base-directories/` and `file/0-options.txt`.
+- Keys, URLs, mail servers and addresses in script, calculation and layout text.
+- Data exports. Rows are client data and stay in ignored staging; a committed manifest holds counts and hashes only.
+- Screenshots and container files: window titles, user names, paths and image metadata.
+- Hand-off and session notes (`CONVENTIONS.md`, `AGENTS.md`, `CLAUDE.md`).
+
 ## Done when
 
 - Every kind in `objects/index.tsv` is in one explorer's catalog, and `catalog_contract.py verify` passes for every explorer.
 - Every artifact in Step 5 exists, cites object files, and lists its open decisions.
 - `09_audit.md` lists every gap and the part of the plan it affects.
+- `leak_scan.py --staged` exits 0 for each commit.

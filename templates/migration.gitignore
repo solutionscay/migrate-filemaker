@@ -1,0 +1,21 @@
+# .gitignore for a migration repository. Copy it to the repository root.
+# The raw DDR stays out of git; the parsed objects (migration/objects/) are committed.
+
+# Raw DDR XML, Save-as-XML, and parse_ddr.py specs (they keep paths and account names)
+filemaker-source/ddr/
+filemaker-source/saxml/
+**/specs/
+
+# Source databases, exported rows and container files: client data
+*.fmp12
+*.fp7
+*.fmp12.zip
+filemaker-source/exports/
+filemaker-source/containers/
+# explode_ddr.py names each file's object folder after the file: keep those
+!migration/objects/*.fmp12/
+!migration/objects/*.fp7/
+
+# Machine files
+.DS_Store
+Thumbs.db

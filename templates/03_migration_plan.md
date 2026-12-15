@@ -62,10 +62,12 @@ Keep outbound `Insert from URL` replacements separate from inbound webhook endpo
 
 ### Extract and stage
 
-- [ ] Freeze/version each source export with hashes, counts, encoding, timezone, and export criteria.
+- [ ] Freeze/version each source export. Record encoding, timezone and selection criteria in this runbook or in private staging notes.
+- [ ] Keep exported rows and container payloads in ignored staging (`filemaker-source/exports/`, `filemaker-source/containers/`). They are client data.
+- [ ] A committed export manifest (for example `migration/data/export-manifest.csv`) holds per-table counts and content hashes only: no file paths, host names, user or account names.
 - [ ] Export stable source identifiers and relationship keys.
 - [ ] Inventory container files with size/content hash and missing/corrupt status.
-- [ ] Never commit raw DDR exports.
+- [ ] The raw DDR stays out of git; the parsed objects (`migration/objects/`) are committed.
 - [ ] Record rejected source rows without silently dropping them.
 
 ### Transform and load

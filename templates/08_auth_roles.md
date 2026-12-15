@@ -16,11 +16,11 @@ Never use hide-object formulas as a replacement for the privilege catalog. Never
 
 ## Identity provisioning
 
-| Source account/category | Status/auth type | Target identity/IdP mapping | Invite/reset/cutover | Role assignment owner | Audit/exception |
+| Source account category and object file | Status/auth type | Target identity/IdP mapping | Invite/reset/cutover | Role assignment owner | Audit/exception |
 |---|---|---|---|---|---|
 |  |  |  |  |  |  |
 
-The DDR contains no password or hash. Define reset/invite or IdP mapping, disabled-account preservation, duplicate identity handling, service principals, break-glass accounts, MFA, and deprovisioning. Do not promise password migration.
+Refer to an account by its category and its object file (`objects/<file>/accounts/<id>-<name>.txt`); do not copy people's names or e-mail addresses into this document. The DDR contains no password or hash. Define reset/invite or IdP mapping, disabled-account preservation, duplicate identity handling, service principals, break-glass accounts, MFA, and deprovisioning. Do not promise password migration.
 
 ## Roles and capabilities
 

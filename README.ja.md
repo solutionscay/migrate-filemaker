@@ -5,7 +5,7 @@
 ![migrate-filemaker: from a FileMaker DDR to a verified, documented rebuild plan](assets/banner.png)
 
 ![status](https://img.shields.io/badge/status-active%20development-orange)
-![tests](https://img.shields.io/badge/tests-95%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-184%20passing-brightgreen)
 ![python](https://img.shields.io/badge/python-3%20%C2%B7%20stdlib%20only-3776AB)
 ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 
@@ -27,7 +27,7 @@ FileMaker は DDR を、データベースファイルごとに 1 つの大き�
 - Python 3。追加パッケージは不要です。
 - DDR XML の完全な書き出し: FileMaker ファイルごとに 1 つの XML ファイル。`Summary.xml` があればそれも含めます。
 
-DDR はクライアントのデータです。分解後のファイルも、DDR の値をそのまま含みます。どちらもバージョン管理に入れないでください。
+DDR の元データは git に入れません。分解したオブジェクト (`migration/objects/`) はコミットします。DDR はクライアントのデータです。移行リポジトリの設定は `templates/migration.gitignore` にあります。`scripts/leak_scan.py` は、ホームフォルダ、サーバー、メールアドレス、このマシンの名前がコミットに入っていないかを確認します。
 
 ## インストール
 
@@ -71,13 +71,14 @@ DDR はクライアントのデータです。分解後のファイルも、DDR 
 python3 scripts/explode_ddr.py RAW_DIR OBJECTS_DIR            # DDR XML -> オブジェクトファイル
 python3 scripts/catalog_contract.py snapshot|verify ...       # エクスプローラーの網羅チェック
 python3 scripts/parse_ddr.py RAW_DIR SPECS_DIR                # DDR XML -> JSON (任意)
+python3 scripts/leak_scan.py --staged                         # コミットの前に、リポジトリのルートで実行
 ```
 
 `explode_ddr.py` は、パスの中のホームフォルダ名を `<user>` に置き換えます。`file/0-options.txt` の `# host:` 行には、FileMaker のファイル名だけを書きます。`LEGEND.md` にも同じ説明があります。`SPECS_DIR` を省略すると、`parse_ddr.py` は `RAW_DIR/specs` に JSON を書きます。spec にはデータソースのパス、一致したパス、アカウント名が DDR のまま入ります。git の管理外にある DDR の置き場に置いてください。
 
 ## リポジトリ構成
 
-- `scripts/`: 抽出スクリプトと網羅チェック
+- `scripts/`: 抽出スクリプト、網羅チェック、漏えいスキャン
 - `workflows/`: エクスプローラーごとのガイド。何を読み、何を記録するか
 - `templates/`: 移行文書のテンプレート
 - `reference/`: DDR の形式、FileMaker の概念、移行パターン

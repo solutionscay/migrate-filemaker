@@ -5,7 +5,7 @@ English | [日本語](README.ja.md)
 ![migrate-filemaker: from a FileMaker DDR to a verified, documented rebuild plan](assets/banner.png)
 
 ![status](https://img.shields.io/badge/status-active%20development-orange)
-![tests](https://img.shields.io/badge/tests-95%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-184%20passing-brightgreen)
 ![python](https://img.shields.io/badge/python-3%20%C2%B7%20stdlib%20only-3776AB)
 ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 
@@ -27,7 +27,7 @@ Migration projects that use this skill.
 - Python 3. No packages.
 - The full DDR XML export: one XML file per FileMaker file, plus `Summary.xml` if you have it
 
-The DDR is client data, and the exploded files carry every value exactly as the DDR has it. Keep both out of version control.
+The raw DDR stays out of git; the parsed objects (`migration/objects/`) are committed. The DDR is client data. `templates/migration.gitignore` sets this up for a migration repository, and `scripts/leak_scan.py` checks each commit for home folders, servers, e-mail addresses and this machine's names.
 
 ## Install
 
@@ -69,13 +69,14 @@ Each calculation also gets a `refs:` line, such as `refs: Invoices::total#14, cf
 python3 scripts/explode_ddr.py RAW_DIR OBJECTS_DIR            # DDR XML -> object files
 python3 scripts/catalog_contract.py snapshot|verify ...       # explorer coverage
 python3 scripts/parse_ddr.py RAW_DIR SPECS_DIR                # DDR XML -> JSON, optional
+python3 scripts/leak_scan.py --staged                         # before each commit, from the repo root
 ```
 
 `explode_ddr.py` writes `<user>` in place of the home folder name in a path, and only the FileMaker file name on the `# host:` line of `file/0-options.txt`. `LEGEND.md` says so too. `parse_ddr.py` writes its JSON to `RAW_DIR/specs` when no `SPECS_DIR` is given. The specs keep data-source paths, matched paths and account names as the DDR has them, so keep them in the ignored DDR staging folder.
 
 ## Repo layout
 
-- `scripts/`: the extractor and the coverage check
+- `scripts/`: the extractor, the coverage check and the leak scan
 - `workflows/`: one guide per explorer: what to read and what to record
 - `templates/`: the migration documents
 - `reference/`: the DDR format, FileMaker concepts, translation patterns

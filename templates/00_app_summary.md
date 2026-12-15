@@ -6,10 +6,10 @@ Cite evidence as object file paths: `objects/<file>/<kind>/<id>-<name>.txt`.
 
 | Item | Value |
 |---|---|
-| DDR export (folder, date, FileMaker version) |  |
+| DDR export (date, FileMaker version) | <!-- from the `# ddr:` line of `file/0-options.txt`; not a folder or host path --> |
 | Object files (`objects/index.tsv` rows) |  |
 | Separators skipped (`-` layouts and scripts, no object file) | <!-- copy the separators-skipped line from the explode_ddr.py output --> |
-| Extraction errors | <!-- none, or what explode_ddr.py reported --> |
+| Extraction errors | <!-- none, or a summary of what explode_ddr.py reported, with object paths relative to `objects/` --> |
 
 ## Application profile
 

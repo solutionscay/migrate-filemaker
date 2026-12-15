@@ -1,6 +1,6 @@
 # Relationship-Graph Explorer
 
-Kinds: `table-occurrences`, `relationships`. One CSV row per object file. Follow [../reference/explorer-contract.md](../reference/explorer-contract.md); read [../reference/schema-translation-guide.md](../reference/schema-translation-guide.md) for keys and foreign keys.
+Kinds: `table-occurrences`, `relationships`. One CSV row per object file. Follow [../reference/explorer-contract.md](../reference/explorer-contract.md) and run its commands from the migration repository root; read [../reference/schema-translation-guide.md](../reference/schema-translation-guide.md) for keys and foreign keys.
 
 ```bash
 python3 "$SKILL_DIR/scripts/catalog_contract.py" snapshot --objects "$OBJECTS" \
