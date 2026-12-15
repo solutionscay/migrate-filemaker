@@ -5,7 +5,7 @@ English | [日本語](README.ja.md)
 ![migrate-filemaker: from a FileMaker DDR to a verified, documented rebuild plan](assets/banner.png)
 
 ![status](https://img.shields.io/badge/status-active%20development-orange)
-![tests](https://img.shields.io/badge/tests-232%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-234%20passing-brightgreen)
 ![python](https://img.shields.io/badge/python-3%20%C2%B7%20stdlib%20only-3776AB)
 ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 

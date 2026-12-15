@@ -1,10 +1,12 @@
 import contextlib
 import io
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -133,6 +135,62 @@ class PrefillTests(unittest.TestCase):
         calls = prefill.step_calls(prefill.script_steps(lines)[0])
         self.assertEqual([(c["id"], c["name"], c["in"], c["ref"]) for c in calls],
                          [("7", 'Say "hi" in=x now', "Back.fmp12", ""), ("8", "", "", "external")])
+
+
+class PrefillVariantTests(unittest.TestCase):
+    """The fixture with one change each."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.front = ET.parse(FIXTURE / "Front.xml")
+        self.layout = self.front.find(".//LayoutCatalog/Layout")
+
+    def steps(self, script_id, name=""):
+        query = f".//ScriptCatalog/Script[@id='{script_id}']/StepList/Step" + (f"[@name='{name}']" if name else "")
+        return self.front.findall(query)
+
+    def build(self):
+        ddr = self.root / "ddr"
+        ddr.mkdir()
+        shutil.copy(FIXTURE / "Back.xml", ddr)
+        self.front.write(ddr / "Front.xml", encoding="utf-16", xml_declaration=True)
+        self.objects = self.root / "objects"
+        with contextlib.redirect_stdout(io.StringIO()):
+            exploder = Exploder(str(self.objects))
+            list(exploder.explode([str(ddr / "Back.xml"), str(ddr / "Front.xml")]))
+            exploder.write_index()
+        return prefill.build(self.objects)
+
+    def object_text(self, path):
+        return (self.objects / path).read_text(encoding="utf-8")
+
+    def test_fields_with_only_a_name(self):
+        long_name = "Portal Detail::" + "q" * 170  # printed on a `|` line
+        for key, name in (("1", "Invoices::number"), ("2", "Customers::name"), ("4", long_name)):
+            field = self.layout.find(f".//Object[@key='{key}']/FieldObj")
+            field.find("Name").text = name
+            field.remove(field.find("DDRInfo"))
+        entry = self.build()["layouts"]["Front.fmp12/layouts/5"]
+        self.assertIn("Name: Customers::name", self.object_text("Front.fmp12/layouts/5-Invoice.txt"))
+        self.assertEqual(entry["lookup_tos"], ["Customers", "Payments"])
+        self.assertEqual(entry["portal_tos"], ["Lines", "Portal Detail", "Line Products"])
+
+    def test_nested_containers_keep_the_portal_scope(self):
+        portal, outside = (self.layout.find(f"Object[@key='{key}']") for key in "37")
+        self.layout.remove(portal)
+        self.layout.remove(outside)
+
+        def put(parent, kind, key):
+            return ET.SubElement(ET.SubElement(parent, "Object", type=kind, key=key), f"{kind}Obj")
+        panel = ET.SubElement(put(self.layout, "TabControl", "20"), "TabPanelObj")
+        ET.SubElement(put(panel, "PopoverButton", "21"), "PopoverObj").append(portal)
+        ET.SubElement(put(portal.find("PortalObj"), "Portal", "22"), "TableAliasKey").text = "Nested"
+        ET.SubElement(put(self.layout, "SlideControl", "23"), "SlidePanelObj").append(outside)
+        entry = self.build()["layouts"]["Front.fmp12/layouts/5"]
+        self.assertEqual(entry["portal_tos"], ["Lines", "Line Products", "Nested"])
+        self.assertEqual(entry["lookup_tos"], ["Customers", "Payments"])
 
 
 class PrefillOutputTests(unittest.TestCase):

@@ -38,7 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from catalog_contract import read_index  # noqa: E402
-from explode_ddr import _NOT_CODE  # noqa: E402
+from explode_ddr import _NOT_CODE, MARKER_NAME  # noqa: E402
 from parse_ddr import _strip_fm_extension, path_target_name  # noqa: E402
 
 MADE_BY = "prefill.py"
@@ -239,9 +239,16 @@ def layout_occurrences(lines):
             found = [unquote(line[len("TableAliasKey: "):])]
         elif line.startswith("Field: ") and "::" in line:
             found = [line[len("Field: "):].split("::", 1)[0]]
+        elif "::" in line and ((line.startswith("Name: ") and above[-1].startswith("FieldObj"))
+                               or (line.startswith("| ") and above[-1] == "Name"
+                                   and above[-2].startswith("FieldObj"))):
+            # The object file has the name only when the DDR gives the field no DDRInfo. A long
+            # one is on a `|` line.
+            found = [re.sub(r"^(Name:|\|) ", "", line).split("::", 1)[0]]
         elif re.match(r"Text\b", line) or (line.startswith("|") and re.match(r"Text\b", above[-1])):
             found = MERGE_FIELD.findall(line)
-        (portal if in_portal else outside).extend(to for to in found if to)
+        (portal if in_portal else outside).extend(
+            to for to in found if to and not MARKER_NAME.fullmatch(to))
     return own, list(dict.fromkeys(portal)), [to for to in dict.fromkeys(outside) if to != own]
 
 
