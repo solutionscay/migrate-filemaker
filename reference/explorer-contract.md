@@ -69,7 +69,7 @@ Write CSVs with Python's `csv` module so quotes and newlines stay valid. A list 
    ```bash
    grep -rl 'Invoices::total#' "$OBJECTS"                         # who uses a field
    grep -rl 'cf:TaxFor' "$OBJECTS/<file-dir>"                     # who calls a custom function in one file
-   grep -rlE 'Script id=42 name=' "$OBJECTS/<file-dir>"           # who calls script 42 in one file
+   grep -rlE '^ *Script id=42 name=' "$OBJECTS/<file-dir>"        # who calls script 42 in one file
    ```
 
 4. Cite evidence as an object file path, `objects/<file>/<kind>/<id>-<name>.txt`, plus a step number, field id or layout object key when that helps.
