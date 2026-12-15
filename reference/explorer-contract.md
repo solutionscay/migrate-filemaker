@@ -66,16 +66,17 @@ Record what the object does, as written. Do not judge whether the client's logic
 ## Completion gate
 
 ```bash
-python3 "$SKILL_DIR/scripts/catalog_contract.py" verify \
-  --catalog "$CATALOG" --csv-root "$CSV_ROOT"
+python3 "$SKILL_DIR/scripts/catalog_contract.py" verify --catalog "$CATALOG"
 ```
+
+`verify` reads the CSVs from the `csv` folder next to the catalog, which is `CSV_ROOT` above. Give `--csv-root` only when one catalog's CSVs are in another folder. Repeat `--catalog` to check several explorers; each is checked against its own `csv` folder, and the command fails if one of them fails.
 
 It fails on a missing object, an unknown object, a duplicate row, a changed hash, a row outside its `output_file`, a CSV without `source_id`/`source_hash`, and a catalog that no longer matches the current `index.tsv`. An artifact may say an explorer is complete only after this passes.
 
-With `--assignment <tsv>`, `verify` checks only the batches of the one `--catalog` you give. A TSV can hold batches from more than one catalog. Run `verify` once for each catalog in its `catalog` column, from the same repository root that `assign` ran from:
+An agent checks its own share with its TSV, from the same repository root that `assign` ran from:
 
 ```bash
-for c in $(tail -n +2 "$TSV" | cut -f1 | sort -u); do
-  python3 "$SKILL_DIR/scripts/catalog_contract.py" verify --catalog "$c" --csv-root "$CSV_ROOT" --assignment "$TSV"
-done
+python3 "$SKILL_DIR/scripts/catalog_contract.py" verify --assignment "$TSV"
 ```
+
+It checks only the batches in the TSV, for every catalog in its `catalog` column, each against its own `csv` folder. With `--catalog` as well, it checks only that catalog's batches and prints a note that names the catalogs it left out.

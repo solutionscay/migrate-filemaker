@@ -75,7 +75,7 @@ class CatalogContractTests(unittest.TestCase):
 
     def verify(self, catalog, csv_root):
         with contextlib.redirect_stdout(io.StringIO()):
-            return catalog_contract.verify(argparse.Namespace(catalog=catalog, csv_root=csv_root))
+            return catalog_contract.verify(argparse.Namespace(catalog=[catalog], csv_root=csv_root))
 
     def test_one_entry_per_index_row_of_the_kind_and_full_coverage_passes(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -183,7 +183,7 @@ class PortableCatalogTests(unittest.TestCase):
                             output=output, force=force, batch_size=50)
 
     def verify(self, catalog, csv_root, assignment=None):
-        return self.run_cmd(catalog_contract.verify, catalog=catalog, csv_root=csv_root,
+        return self.run_cmd(catalog_contract.verify, catalog=[catalog], csv_root=csv_root,
                             assignment=assignment)
 
     def catalog_and_csvs(self, root):
@@ -337,11 +337,126 @@ class PortableCatalogTests(unittest.TestCase):
                         rows = list(csv.DictReader(handle, delimiter="\t"))
                     self.assertTrue(rows)
                     self.assertEqual({r["catalog"] for r in rows}, {rel_catalog.as_posix()})
-                    for name in {r["catalog"] for r in rows}:  # the verify loop of the contract
+                    for name in {r["catalog"] for r in rows}:
                         self.assertIn("exactly once", self.verify(
                             Path(name), Path("migration/explorers/scripts/csv"), assignment=tsv))
             self.assertNotIn(directory, "".join(t.read_text(encoding="utf-8") for t in
                                                 (root / "migration/explorers/assignments").glob("*.tsv")))
+
+
+class SeveralCatalogsTests(unittest.TestCase):
+    """verify and assign with more than one explorer, through the command line."""
+
+    KINDS = {"layouts": 2, "scripts": 3, "tables": 1, "value-lists": 1}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / "repo"
+        (self.root / "migration").mkdir(parents=True)
+        rows = [("A.fmp12", kind, str(n), f"Item{n}", f"Folder{n}", f"A.fmp12/{kind}/{n}-Item{n}.txt")
+                for kind, count in self.KINDS.items() for n in range(count)]
+        CatalogContractTests.write_index(None, self.root / "migration" / "objects", rows)
+        for kind in self.KINDS:
+            self.ok("snapshot", "--objects", "migration/objects", "--kind", kind,
+                    "--output", self.catalog(kind))
+            data = json.loads((self.root / self.catalog(kind)).read_text(encoding="utf-8"))
+            CatalogContractTests.write_csvs(None, (self.root / self.catalog(kind)).parent, data["entries"])
+
+    def catalog(self, kind):
+        return f"migration/explorers/{kind}/catalog.json"
+
+    def csv_files(self, kind):
+        return sorted((self.root / f"migration/explorers/{kind}/csv").rglob("*.csv"))
+
+    def catalogs(self, *kinds):
+        return [arg for kind in kinds for arg in ("--catalog", self.catalog(kind))]
+
+    def run_cli(self, *args, cwd=None):
+        return subprocess.run([sys.executable, str(ROOT / "scripts" / "catalog_contract.py"), *args],
+                              cwd=cwd or self.root, capture_output=True, text=True)
+
+    def ok(self, *args, **kwargs):
+        run = self.run_cli(*args, **kwargs)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        return run.stdout
+
+    def fails(self, *args):
+        run = self.run_cli(*args)
+        self.assertNotEqual(run.returncode, 0, run.stdout)
+        return run.stderr
+
+    def write_tsv(self, *kinds):
+        """One agent's TSV with every batch of these explorers."""
+        lines = ["catalog\toutput_file\tsource_id\tlines"]
+        for kind in kinds:
+            data = json.loads((self.root / self.catalog(kind)).read_text(encoding="utf-8"))
+            lines += [f"{self.catalog(kind)}\t{e['output_file']}\t{e['source_id']}\t{e['lines']}"
+                      for e in data["entries"]]
+        (self.root / "mixed.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return "mixed.tsv"
+
+    def test_verify_checks_every_repeated_catalog(self):
+        both = self.catalogs("layouts", "scripts")
+        out = self.ok("verify", *both)
+        self.assertIn(f"{self.catalog('layouts')}: catalog coverage verified: 2 objects", out)
+        self.assertIn(f"{self.catalog('scripts')}: catalog coverage verified: 3 objects", out)
+        self.csv_files("layouts")[0].unlink()  # the first catalog, which argparse used to drop
+        run = self.run_cli("verify", *both)
+        self.assertEqual(run.returncode, 1)
+        self.assertIn(f"ERROR: {self.catalog('layouts')}: classification coverage failed", run.stderr)
+        self.assertIn("1 of 2 catalogs failed", run.stderr)
+        self.assertIn(f"{self.catalog('scripts')}: catalog coverage verified", run.stdout)
+
+    def test_verify_refuses_one_csv_root_for_several_catalogs(self):
+        root = ["--csv-root", "migration/explorers/scripts/csv"]
+        self.assertIn("--csv-root holds the CSVs of one catalog",
+                      self.fails("verify", *self.catalogs("layouts", "scripts"), *root))
+        self.assertIn("--csv-root holds the CSVs of one catalog",
+                      self.fails("verify", "--assignment", self.write_tsv("layouts", "scripts"), *root))
+
+    def test_verify_refuses_a_repeated_csv_root_or_assignment(self):
+        tsv = self.write_tsv("scripts")
+        for option in (["--csv-root", "a"], ["--assignment", tsv]):
+            with self.subTest(option=option[0]):
+                self.assertIn(f"{option[0]} may be given only once",
+                              self.fails("verify", *self.catalogs("scripts"), *option, *option))
+
+    def test_verify_one_catalog_with_or_without_its_csv_root(self):
+        expected = "catalog coverage verified: 3 objects exactly once\n"
+        one = self.catalogs("scripts")
+        self.assertEqual(self.ok("verify", *one), expected)
+        self.assertEqual(self.ok("verify", *one, "--csv-root", "migration/explorers/scripts/csv"), expected)
+        self.assertEqual(self.ok("verify", *one, *one), expected)
+        self.assertIn("verify needs --catalog, --assignment or both", self.fails("verify"))
+
+    def test_verify_a_mixed_assignment_in_one_command(self):
+        tsv = self.write_tsv("layouts", "scripts")
+        out = self.ok("verify", "--assignment", tsv)
+        self.assertEqual(out.count("exactly once"), 2, out)
+        self.csv_files("scripts")[0].unlink()
+        self.assertIn(f"ERROR: {self.catalog('scripts')}", self.fails("verify", "--assignment", tsv))
+
+    def test_verify_one_catalog_of_a_mixed_assignment_names_the_rest(self):
+        tsv = self.write_tsv("layouts", "scripts")
+        out = self.ok("verify", *self.catalogs("scripts"), "--assignment", tsv)
+        self.assertIn("3 objects exactly once", out)
+        self.assertRegex(out, rf"note: 2 batch.*not checked: {self.catalog('layouts')};")
+
+    def test_verify_an_assignment_from_another_folder(self):
+        tsv = self.root / self.write_tsv("layouts", "scripts")
+        out = self.ok("verify", "--catalog", str(self.root / self.catalog("scripts")),
+                      "--assignment", str(tsv), cwd=self.tmp.name)
+        self.assertIn("3 objects exactly once", out)
+
+    def test_verify_fails_when_the_assignment_does_not_fit_the_catalog(self):
+        tsv = self.write_tsv("scripts")
+        self.assertIn("has no batches of", self.fails(
+            "verify", *self.catalogs("layouts"), "--assignment", tsv))
+        path = self.root / tsv
+        path.write_text(path.read_text(encoding="utf-8").replace("-001.csv", "-009.csv"), encoding="utf-8")
+        self.assertIn("run assign again", self.fails("verify", "--assignment", tsv))
+
 
 class GuidanceRegressionTests(unittest.TestCase):
     def read_scope(self):
@@ -637,10 +752,12 @@ class MigrationRootTests(unittest.TestCase):
             with tsv.open(newline="", encoding="utf-8") as handle:
                 names = {row["catalog"] for row in csv.DictReader(handle, delimiter="\t")}
             self.assertTrue(names <= set(catalogs), names)
-            for name in names:  # the verify loop in reference/explorer-contract.md
-                self.run_py("catalog_contract.py", "verify", "--catalog", name,
-                            "--csv-root", str(Path(name).parent / "csv"),
-                            "--assignment", str(tsv.relative_to(self.root)))
+            # An agent's check, then an explorer's, as in reference/explorer-contract.md.
+            out = self.run_py("catalog_contract.py", "verify",
+                              "--assignment", str(tsv.relative_to(self.root)))
+            self.assertEqual(out.count("exactly once"), len(names), out)
+        for catalog in catalogs:
+            self.run_py("catalog_contract.py", "verify", "--catalog", catalog)
         self.run_py("parse_ddr.py", "filemaker-source/ddr", "migration/specs")  # as documented
         written = "\n".join(p.read_text(encoding="utf-8") for p in (self.root / "migration").rglob("*")
                             if p.is_file())

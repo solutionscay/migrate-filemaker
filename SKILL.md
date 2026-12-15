@@ -72,10 +72,10 @@ python3 "$SKILL_DIR/scripts/catalog_contract.py" assign --agents 20 --output "$O
   --catalog "$OUT_DIR/explorers/layouts/catalog.json" --catalog ...
 ```
 
-- Run `assign` from the repository root with these relative paths. Each TSV's `catalog` column keeps the path as given, and the verify loop in the contract reads it from the same root.
+- Run `assign` from the repository root with these relative paths. Each TSV's `catalog` column keeps the path as given, and `verify --assignment` reads it from the same root.
 - `assign` packs whole batches into agents of near-equal lines; one TSV per agent. About 20,000 object lines is a fair share for one agent. Pack one explorer per agent where you can, so each agent reads one workflow.
 - When the two rules conflict, apply them in this order. First, keep one explorer per agent. Second, merge small explorers into one agent only when each is far below the fair share. Third, split one explorer across agents only when it is far above the fair share.
-- Each agent proves its own share with `verify --catalog ... --csv-root ... --assignment <its tsv>` before it reports. `verify` takes one catalog and checks only that catalog's batches in the TSV. Run it once for each catalog in the TSV's `catalog` column.
+- Each agent proves its own share with `verify --assignment <its tsv>` before it reports. This checks the agent's batches of every catalog in the TSV.
 - An agent may use a helper script to pre-fill mechanical columns (counts, callers, census lines). It still reads each object and writes the meaning, purpose and target columns itself.
 - Ask each agent to report skill problems it hit. Fix the workflow before the next run, not during one: a changed object file changes its hash and voids its row.
 

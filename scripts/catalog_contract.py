@@ -2,13 +2,18 @@
 """Snapshot object files from objects/index.tsv and prove that classified CSVs cover them exactly once.
 
     catalog_contract.py snapshot --objects OBJECTS_DIR --kind scripts [--kind ...] --output CATALOG
-    catalog_contract.py verify --catalog CATALOG --csv-root CSV_ROOT [--assignment AGENT_TSV]
+    catalog_contract.py verify --catalog CATALOG [--catalog ...] [--csv-root CSV_ROOT] [--assignment AGENT_TSV]
+    catalog_contract.py verify --assignment AGENT_TSV
     catalog_contract.py assign --catalog CATALOG [--catalog ...] --agents N --output DIR
 
 One identity per index row of the chosen kinds. source_id is the row's path (it holds the
 file, kind and id, and stays unique where the DDR gives an item no id); source_hash is the
 row's sha256. Each entry names the CSV it must be written to (output_file), one CSV per
 batch of objects in the same file, kind and folder.
+
+verify checks every catalog it is given or, with --assignment alone, every catalog the TSV
+names. Each is checked against the csv folder next to it; --csv-root names another folder and
+goes with one catalog only.
 
 The catalog stores "objects" relative to the catalog's own folder (format 3), so a catalog
 verifies from any working folder and in any clone. Snapshot upgrades a format 2 catalog in
@@ -181,9 +186,58 @@ def csv_paths(root: Path) -> Iterable[Path]:
     return sorted(path for path in root.rglob("*.csv") if path.is_file())
 
 
+def unique_paths(paths: Iterable[Path]) -> list[Path]:
+    """The paths as given, without a second spelling of the same file."""
+    unique: dict[Path, Path] = {}
+    for path in paths:
+        unique.setdefault(path.resolve(), path)
+    return list(unique.values())
+
+
 def verify(args: argparse.Namespace) -> int:
-    catalog = json.loads(args.catalog.read_text(encoding="utf-8"))
-    objects = objects_folder(catalog, args.catalog)
+    """Check each catalog against its own CSV root. One failure does not hide the others."""
+    assignment = getattr(args, "assignment", None)
+    batches = assigned_batches(assignment) if assignment else None
+    catalogs = unique_paths(args.catalog or [Path(name) for name, _ in batches or []])
+    if not catalogs:
+        raise ValueError(f"{assignment} lists no batches" if assignment
+                         else "verify needs --catalog, --assignment or both")
+    if args.csv_root and len(catalogs) > 1:
+        raise ValueError(
+            f"--csv-root holds the CSVs of one catalog, but there are {len(catalogs)} to check; "
+            "leave it out to check each catalog against the csv folder next to it"
+        )
+    checked: set[tuple[str, str]] = set()
+    failed = 0
+    for path in catalogs:
+        label = f"{path.as_posix()}: " if len(catalogs) > 1 else ""
+        try:
+            count, share = verify_catalog(path, args.csv_root or path.parent / "csv", batches)
+        except (OSError, ValueError, KeyError) as error:
+            if len(catalogs) == 1:
+                raise
+            print(f"ERROR: {label}{error}", file=sys.stderr)
+            failed += 1
+            continue
+        checked |= share
+        print(f"{label}catalog coverage verified: {count} objects exactly once")
+    if failed:
+        raise ValueError(f"{failed} of {len(catalogs)} catalogs failed")
+    left = [batch for batch in batches or [] if batch not in checked]
+    if left:
+        print(f"note: {len(left)} batch(es) in {assignment} belong to other catalogs and were not "
+              f"checked: {', '.join(sorted({name for name, _ in left}))}; "
+              "leave out --catalog to check them all")
+    return 0
+
+
+def verify_catalog(
+    path: Path, csv_root: Path, batches: list[tuple[str, str]] | None
+) -> tuple[int, set[tuple[str, str]]]:
+    """Check one catalog, or only its share of an assignment's batches. Returns the number of
+    objects and the batches checked."""
+    catalog = json.loads(path.read_text(encoding="utf-8"))
+    objects = objects_folder(catalog, path)
     entries = catalog.get("entries", [])
     current = build_entries(objects, catalog["kinds"], catalog["batch_size"],
                             catalog.get("batch_lines", BATCH_LINES))
@@ -193,22 +247,32 @@ def verify(args: argparse.Namespace) -> int:
             "run snapshot with --force and classify the changed objects again"
         )
     expected = {entry["source_id"]: entry for entry in entries}
-    files = list(csv_paths(args.csv_root))
-    if getattr(args, "assignment", None):
+    files = list(csv_paths(csv_root))
+    share: set[tuple[str, str]] = set()
+    if batches is not None:
         # One agent's share: only its batches must be complete; other CSVs are not read.
-        mine = assigned_batches(args.assignment, catalog["kinds"])
+        share = catalog_share(batches, path, catalog["kinds"])
+        mine = {output_file for _, output_file in share}
+        if not mine:
+            raise ValueError(f"the assignment has no batches of {path}")
+        unknown = sorted(mine - {e["output_file"] for e in entries})
+        if unknown:
+            raise ValueError(
+                f"the assignment lists {len(unknown)} batch(es) that {path} does not have "
+                f"(first: {unknown[0]}); run assign again"
+            )
         expected = {k: e for k, e in expected.items() if e["output_file"] in mine}
-        files = [f for f in files if f.relative_to(args.csv_root).as_posix() in mine]
+        files = [f for f in files if f.relative_to(csv_root).as_posix() in mine]
     observed: list[str] = []
     wrong_hash, wrong_file = [], []
     if expected and not files:
-        raise ValueError(f"no classification CSVs found under {args.csv_root}")
-    for path in files:
-        relative = path.relative_to(args.csv_root).as_posix()
-        with path.open(newline="", encoding="utf-8") as handle:
+        raise ValueError(f"no classification CSVs found under {csv_root}")
+    for file in files:
+        relative = file.relative_to(csv_root).as_posix()
+        with file.open(newline="", encoding="utf-8") as handle:
             reader = csv.DictReader(handle)
             if not reader.fieldnames or not {"source_id", "source_hash"} <= set(reader.fieldnames):
-                raise ValueError(f"{path} lacks required columns: source_id, source_hash")
+                raise ValueError(f"{file} lacks required columns: source_id, source_hash")
             for row in reader:
                 identity = row["source_id"]
                 observed.append(identity)
@@ -230,14 +294,25 @@ def verify(args: argparse.Namespace) -> int:
             f"missing={len(missing)}, extra={len(extra)}, duplicates={len(duplicates)}, "
             f"wrong_hash={len(wrong_hash)}, wrong_file={len(wrong_file)} (first: {sample})"
         )
-    print(f"catalog coverage verified: {len(expected)} objects exactly once")
-    return 0
+    return len(expected), share
 
 
-def assigned_batches(path: Path, kinds: list[str]) -> set[str]:
+def assigned_batches(path: Path) -> list[tuple[str, str]]:
+    """The (catalog, output_file) pairs of an agent TSV, each once, in its order."""
     with path.open(newline="", encoding="utf-8") as handle:
-        rows = list(csv.DictReader(handle, delimiter="\t"))
-    return {row["output_file"] for row in rows if row["output_file"].split("/", 1)[0] in kinds}
+        reader = csv.DictReader(handle, delimiter="\t")
+        if not {"catalog", "output_file"} <= set(reader.fieldnames or []):
+            raise ValueError(f"{path} lacks required columns: catalog, output_file")
+        return list(dict.fromkeys((row["catalog"], row["output_file"]) for row in reader))
+
+
+def catalog_share(
+    batches: list[tuple[str, str]], path: Path, kinds: list[str]
+) -> set[tuple[str, str]]:
+    """The batches of one catalog. The TSV's catalog paths are relative to the folder assign ran
+    in; when none leads to this catalog from here, its kinds tell its batches apart."""
+    named = {batch for batch in batches if Path(batch[0]).resolve() == path.resolve()}
+    return named or {batch for batch in batches if batch[1].split("/", 1)[0] in kinds}
 
 
 def assign(args: argparse.Namespace) -> int:
@@ -268,6 +343,15 @@ def assign(args: argparse.Namespace) -> int:
     return 0
 
 
+class Once(argparse.Action):
+    """argparse keeps the last of a repeated option without a word; refuse the repeat."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest) is not None:
+            parser.error(f"{option_string} may be given only once")
+        setattr(namespace, self.dest, values)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     subs = parser.add_subparsers(dest="command", required=True)
@@ -280,9 +364,12 @@ def parse_args() -> argparse.Namespace:
                         help="close a batch before it passes this many object lines")
     create.add_argument("--force", action="store_true")
     check = subs.add_parser("verify")
-    check.add_argument("--catalog", required=True, type=Path)
-    check.add_argument("--csv-root", required=True, type=Path)
-    check.add_argument("--assignment", type=Path, help="an agent TSV from assign: check only its batches")
+    check.add_argument("--catalog", type=Path, action="append",
+                       help="repeat to check several; default: the catalogs in --assignment")
+    check.add_argument("--csv-root", type=Path, action=Once,
+                       help="for one catalog only; default: the csv folder next to the catalog")
+    check.add_argument("--assignment", type=Path, action=Once,
+                       help="an agent TSV from assign: check only its batches")
     share = subs.add_parser("assign")
     share.add_argument("--catalog", required=True, type=Path, action="append")
     share.add_argument("--agents", required=True, type=int)
