@@ -20,6 +20,9 @@ Categories:
     email-slug    a file name made from an e-mail address (an account object)
     local-name    this machine's user or host name, or a name given with --identity
     aws-key       an AWS access key id
+    private-key   the PEM header of a private key (PKCS#8, encrypted, RSA, EC, DSA, OpenSSH)
+                  or of a PGP private key block. Public keys and certificates are not
+                  findings. A key in binary form (DER, PKCS#12) is not detected.
 
 Allowed as examples: <user> and other <placeholders> in a path, shell variables ($HOME),
 the example.com/.org/.net domains and the .example, .test, .invalid and .localhost names,
@@ -80,6 +83,9 @@ PATTERNS = {
         re.compile(r"(?i)[\w.+-]+@(?!" + EXAMPLE_DOMAIN + END + r")[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?![\w-])"),
     ],
     "aws-key": [re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")],
+    "private-key": [
+        re.compile(r"-----BEGIN (?:(?:(?:RSA|EC|DSA|OPENSSH|ENCRYPTED) )?PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----"),
+    ],
 }
 IPV4 = re.compile(r"(?<![\w.])(\d{1,3}(?:\.\d{1,3}){3})(?!\.?\d)(?!\w)")
 DOC_NETS = [ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24",

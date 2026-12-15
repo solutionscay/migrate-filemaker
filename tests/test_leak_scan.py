@@ -119,6 +119,33 @@ class ContentTest(ScanTestCase):
         self.assertIn("<redacted>: local-name (file name)", out)
         self.assert_not_echoed(out, err)
 
+    def test_private_key_headers_are_found_and_public_ones_are_not(self):
+        def header(label, word="BEGIN"):
+            dashes = "-" * 5
+            return f"{dashes}{word} {label}{dashes}"
+        private = "PRIVATE" + " KEY"
+        keys = [private, *(f"{kind} {private}" for kind in ("RSA", "EC", "DSA", "OPENSSH", "ENCRYPTED")),
+                f"PGP {private} BLOCK"]
+        for label in keys:
+            for text in (header(label) + "\nAAAA\n", f'{{"key": "{header(label)}\\nAAAA"}}\n'):
+                with self.subTest(text=label):
+                    (self.dir / "key.txt").write_text(text, encoding="utf-8")
+                    code, out, _ = run_scan("--tree", self.dir, "--no-local")
+                    self.assertEqual(code, 1)
+                    self.assertIn("key.txt:1: private-key", out)
+                    self.assertNotIn(label, out)
+        near = [header(label) for label in ("PUBLIC KEY", "RSA PUBLIC KEY", "CERTIFICATE", "CERTIFICATE REQUEST",
+                                            "EC PARAMETERS", "PGP PUBLIC KEY BLOCK", "PGP MESSAGE",
+                                            "PGP SIGNATURE")]
+        near += [header(private, "END"), f"BEGIN {private}", f"Keep each {private} out of git.",
+                 header(private).lower()]
+        (self.dir / "key.txt").write_text("\n".join(near) + "\n", encoding="utf-8")
+        code, out, _ = run_scan("--tree", self.dir, "--no-local")
+        self.assertEqual(code, 0, out)
+        (self.dir / "key.txt").unlink()
+        (self.dir / "archive.bin").write_bytes(b"\0\1" + header(private).encode() + b"\0")
+        self.assertIn("archive.bin (binary): private-key", run_scan("--tree", self.dir, "--no-local")[1])
+
     def test_home_folder_that_spans_path_parts_is_redacted(self):
         folder = self.dir / "backup" / "Users" / PERSON
         folder.mkdir(parents=True)

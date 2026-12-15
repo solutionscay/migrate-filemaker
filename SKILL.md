@@ -134,7 +134,7 @@ Before each commit, run the scan from the repository root:
 python3 "$SKILL_DIR/scripts/leak_scan.py" --staged
 ```
 
-It reads the staged files and lists each line or file name that holds a home folder, a path on a named macOS volume, a FileMaker server, an IP address, an e-mail address, this machine's user or host name, or an AWS key id. It never prints the value itself.
+It reads the staged files and lists each line or file name that holds a home folder, a path on a named macOS volume, a FileMaker server, an IP address, an e-mail address, this machine's user or host name, an AWS key id, or the header of a private key in text form. It does not detect a key in binary form (DER, PKCS#12). It never prints the value itself.
 
 - Exit 0: commit.
 - Exit 1: fix each line, for example with a relative path, a file name or `<user>`. When you reviewed a finding and keep it (a server the plan needs), add a line `<path glob> <category>` to `.leak-scan-allow` at the repository root. The category (`email`, `fm-host`, ...) accepts the finding in the content and in the file name; `*` accepts every category. Write `?` for a space in a path. Lines starting with `#` are comments.
