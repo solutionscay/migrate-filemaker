@@ -236,6 +236,17 @@ class PrefillVariantTests(unittest.TestCase):
         self.assertNotIn("(step 1)", scripts["Front.fmp12/scripts/1"]["external"])
         self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
 
+    def test_the_timer_interval_is_as_written(self):
+        for written, shown in (('Length ( "a  b" )', 'Length ( "a  b" )'),
+                               ('Let ( a = 1 ; // one\n  a  +  Length ( "x\ny" ) )',
+                                'Let ( a = 1 ; // one¶  a  +  Length ( "x¶y" ) )')):
+            with self.subTest(written=written):
+                self.setUp()
+                timer = self.steps(1, "Install OnTimer Script")[0]
+                timer.find("StepText").text = f"Install OnTimer Script [ “Tick”; Interval: {written} ]"
+                calls = self.build()["scripts"]["Front.fmp12/scripts/1"]["calls"].split("\n")
+                self.assertIn(f"Front.fmp12/scripts/3 (OnTimer step 3, interval {shown})", calls)
+
     def test_a_script_name_is_not_an_external_function(self):
         self.front.find(".//ScriptCatalog/Script[@id='2']").set("name", "MBS(1)")
         step = self.steps(1)[0]

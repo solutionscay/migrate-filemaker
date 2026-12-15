@@ -38,7 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from catalog_contract import read_index  # noqa: E402
-from explode_ddr import _NOT_CODE, MARKER_NAME  # noqa: E402
+from explode_ddr import _NOT_CODE, MARKER_NAME, one_line  # noqa: E402
 from parse_ddr import _strip_fm_extension, path_target_name  # noqa: E402
 
 MADE_BY = "prefill.py"
@@ -227,7 +227,7 @@ def call_place(step, call):
     place = f"step {step['n']}"
     if step["name"] == "Install OnTimer Script":
         interval = re.fullmatch(r".*; Interval: (.*) \]", step["text"], re.S)
-        interval = " ".join(interval.group(1).split()) if interval else "unresolved"
+        interval = one_line(interval.group(1)) if interval else "unresolved"
         place = f"OnTimer {place}, interval {interval}"
     if call["in"] or call["ref"] == "external" or (call["ref"] and call["source"]):
         place += f", data source {call['source'] or 'unresolved'}"
