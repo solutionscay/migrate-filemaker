@@ -88,7 +88,7 @@ Start with the questions the catalogs raise. Collect exactly these signals:
 - Every `open_question` with a question or note in it.
 - Every `drop-candidate` and every `unresolved`, in any column (`target`, `owner`, `target_role`, `base_table` and others).
 - Every `callers`, `used_by` or `installed_by` that starts with `none found`.
-- Every graph `use` of `unused`.
+- Every graph `use` of `unused`. `chain` is a use: do not ask whether to drop it.
 - Every graph `fk_candidate` of `needs-profile`. Ask one data-profile question for all of them.
 - Every `auto-serial` in a table's `logic`. Ask once for the solution whether serial numbering is on.
 - Every row of `objects/unresolved.tsv`.
