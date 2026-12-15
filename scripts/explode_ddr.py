@@ -38,7 +38,7 @@ from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from parse_ddr import (  # noqa: E402
-    USER, _strip_fm_extension, find_ddr_reports, parse_xml, path_target_name, redact,
+    USER, _strip_fm_extension, find_ddr_reports, parse_xml, path_targets, redact,
     reference_paths,
 )
 
@@ -751,8 +751,8 @@ class Exploder:
         ds = cat.data_sources.get(ds_id)
         if ds is None:
             return None
-        for p in reference_paths(ds):
-            target = self.catalogs.get(_strip_fm_extension(path_target_name(p)).lower())
+        for _, name in path_targets(reference_paths(ds)):
+            target = self.catalogs.get(_strip_fm_extension(name).lower())
             if target is not None:
                 return target
         return None

@@ -870,10 +870,37 @@ class ExternalReferenceResolutionTest(unittest.TestCase):
         for value, paths in (("file:Back $$BackPath", ["file:Back", "$$BackPath"]),
                              ("$BackPath file:Back", ["$BackPath", "file:Back"]),
                              ("file:My Back $$A $$B", ["file:My Back", "$$A", "$$B"]),
-                             ("file:$$Folder/Back", ["file:$$Folder/Back"]),
-                             ("file:Cost $5 List", ["file:Cost $5 List"])):
+                             ("file:Back $$A fmnet:/example/Back", ["file:Back", "$$A", "fmnet:/example/Back"])):
             with self.subTest(value=value):
                 self.assertEqual(parse_ddr.split_path_list(value), paths)
+
+    def test_a_dollar_inside_a_path_does_not_split_it(self):
+        for value in ("file:Back $Archive.fmp12", "file:$$Folder/Back", "file:Cost $5 List",
+                      "file:Back $Old Copy", "file:Back $$A $B.fmp12",
+                      'filewin:/C:/"Space $Team"/Back.fmp12', 'filewin:/C:/"A $B $C"/Back.fmp12'):
+            with self.subTest(value=value):
+                self.assertEqual(parse_ddr.split_path_list(value), [value])
+                self.assertEqual(parse_ddr.split_path_list(value + " $$BackPath"), [value, "$$BackPath"])
+
+    def test_a_path_list_never_resolves_through_a_variable(self):
+        for value, files, expected in (
+            ("file:Back $$BackPath", ["Back"], "Back"),
+            ("file:Absent $$BackPath", ["$$BackPath"], None),
+            ("$$BackPath", ["$$BackPath"], None),
+            ("file:$$BackPath", ["$$BackPath"], None),
+            ("file:$5 List", ["$5 List"], "$5 List"),  # no variable: a name cannot start with a digit
+            ("$$BackPath file:Back", ["$$BackPath", "Back"], "Back"),
+            # The whole text is the name of a file of the set.
+            ("file:Back $Archive.fmp12", ["Back", "Back $Archive"], "Back $Archive"),
+            ("file:Back $Archive.fmp12", ["Back"], None),
+            ("file:Back $$Old", ["Back", "Back $$Old"], "Back $$Old"),
+            ("file:Back $$A $$B", ["Back", "Back $$A"], "Back $$A"),
+            ("file:Back $$A $$B", ["Back", "Back $$A", "Back $$A $$B"], "Back $$A $$B"),
+        ):
+            with self.subTest(value=value, files=files):
+                ui = _StubFile("UI.fmp12", [{"name": "X", "paths": parse_ddr.split_path_list(value)}])
+                m = parse_ddr.DDRMerger([ui, *(_StubFile(f"{name}.fmp12") for name in files)])
+                self.assertEqual(m._resolve_external_ref("UI.fmp12", "X"), expected and f"{expected}.fmp12")
 
     def test_alias_resolves_through_its_path(self):
         ui = _StubFile("UI.fmp12", [{"name": "Backend", "paths": ["file:Data"]}])

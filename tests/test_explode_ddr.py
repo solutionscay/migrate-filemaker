@@ -484,6 +484,28 @@ class DataSourceVariableTest(unittest.TestCase):
         self.assertIn("        Script id=3 name=Sync in=Back.fmp12\n", text)
         self.assertIn("        Script id=5 name=Export ref=external\n", text)  # only $$OtherPath
 
+    def test_a_name_with_a_dollar_and_a_variable_are_not_mixed(self):
+        folder = os.path.join(HERE, "fixtures", "prefill")
+        with open(os.path.join(folder, "Front.xml"), encoding="utf-16") as fh:
+            front = fh.read()
+        with open(os.path.join(folder, "Back.xml"), encoding="utf-16") as fh:
+            back = fh.read()
+        for paths, files, expected in (
+            ("file:Back $Archive.fmp12", ["Back", "Back $Archive"], "in=Back_Archive.fmp12"),
+            ("file:Back $Archive.fmp12", ["Back"], "ref=external"),
+            ("file:Back $$Old", ["Back", "Back $$Old"], "in=Back_Old.fmp12"),
+            ("file:Absent $$BackPath", ["$$BackPath"], "ref=external"),
+            ("file:Back $$BackPath", ["Back", "$$BackPath"], "in=Back.fmp12"),
+        ):
+            with self.subTest(paths=paths, files=files), tempfile.TemporaryDirectory() as tmp:
+                self.assertIn('pathList="file:Back $$BackPath"', front)
+                ddr = [write_ddr(tmp, front.replace("file:Back $$BackPath", paths), "Front.xml")]
+                ddr += [write_ddr(tmp, back.replace('name="Back.fmp12"', f'name="{name}.fmp12"'), f"{n}.xml")
+                        for n, name in enumerate(files)]
+                explode(ddr, os.path.join(tmp, "objects"))
+                text = read_text(os.path.join(tmp, "objects"), "Front.fmp12/scripts/2-Shared_Name.txt")
+                self.assertIn(f"        Script id=3 name=Sync {expected}\n", text)
+
 
 def posix(*parts):
     return "/" + "/".join(parts)

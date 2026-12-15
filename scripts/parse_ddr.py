@@ -26,6 +26,7 @@ Usage:
 """
 
 import xml.etree.ElementTree as ET
+import itertools
 import json
 import os
 import re
@@ -1249,9 +1250,13 @@ class DDRFile:
         return sources
 
 
-# Each pathList entry starts with a scheme (file:, fmnet:, filemac:, filewin:...) or is a
-# variable that holds the path ($$BackPath).
-_PATH_ENTRY_START = re.compile(r"[\r\n]+|\s+(?=[A-Za-z][A-Za-z0-9]*:|\$\$?[^\W\d])")
+# Each pathList entry starts with a scheme (file:, fmnet:, filemac:, filewin:...) or is only a
+# variable that holds the path ($$BackPath). In `file:Back $Archive.fmp12` the variable is not
+# the whole entry, so it is a part of the name.
+_VARIABLE = re.compile(r"\$\$?[^\W\d]\w*")
+_PATH_ENTRY_START = re.compile(
+    r"[\r\n]+|\s+(?=[A-Za-z][A-Za-z0-9]*:"
+    rf"|{_VARIABLE.pattern}(?:\s+{_VARIABLE.pattern})*(?:\s+[A-Za-z][A-Za-z0-9]*:|\s*(?:[\r\n]|\Z)))")
 _PATH_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9]*:")
 
 
@@ -1259,7 +1264,8 @@ def split_path_list(value):
     """Split a FileReference pathList into its entries, in FM's try order.
 
     Entries are split on line breaks, or on whitespace that is followed by a
-    scheme prefix or a variable, so a file name with a space in it stays whole.
+    scheme prefix or by a variable that is an entry of its own, so a file name
+    with a space in it stays whole.
     """
     if not value:
         return []
@@ -1290,6 +1296,22 @@ def path_target_name(path):
     target = _PATH_SCHEME.sub("", path.strip(), count=1).rstrip("/\\")
     target = re.split(r"[/\\]", target)[-1].strip()
     return target
+
+
+def path_targets(paths):
+    """(path, file name) for each file that path entries can mean, in try order.
+
+    What a variable holds is not in the DDR, so it names no file. `file:Back $$Old`
+    can also be one path to a file of that whole name: it comes before `file:Back`.
+    """
+    for i, path in enumerate(paths or []):
+        if _VARIABLE.match(path_target_name(path)):
+            continue
+        whole = [path]
+        for variable in itertools.takewhile(_VARIABLE.fullmatch, paths[i + 1:]):
+            whole.insert(0, f"{whole[0]} {variable}")
+        for candidate in whole:
+            yield candidate, path_target_name(candidate)
 
 
 _FM_EXTENSIONS = (".fmp12", ".fp7", ".fp5", ".fp3", ".fmp")
@@ -1341,8 +1363,8 @@ class DDRMerger:
     def _resolve_paths(self, paths):
         """Resolution record from the first path entry that matches a parsed
         file (FM opens the first that exists), or None when none matches."""
-        for path in paths or []:
-            hits = self._match_known_files(path_target_name(path))
+        for path, name in path_targets(paths):
+            hits = self._match_known_files(name)
             if len(hits) == 1:
                 return {"resolved_to": hits[0], "resolved_via": "path", "matched_path": path}
             if hits:
