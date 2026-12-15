@@ -74,9 +74,10 @@ python3 "$SKILL_DIR/scripts/catalog_contract.py" assign --agents 20 --output "$O
 
 - Run `assign` from the repository root with these relative paths. Each TSV's `catalog` column keeps the path as given, and `verify --assignment` reads it from the same root.
 - Give every explorer's catalog to one `assign` command. It writes one TSV per agent, named for its explorer: `agent-01-layouts.tsv`. With one catalog, the name is `agent-01.tsv`.
-- About 20,000 object lines is a fair share for one agent. With at least as many agents as catalogs, `assign` keeps one explorer per agent, so each agent reads one workflow, and gives the extra agents to the explorers with the most lines. With fewer agents, it merges whole explorers, the smallest first; a TSV with more than one is `agent-NN-mixed.tsv`. It prints the lines of each agent: change `--agents` when a share is far from fair.
-- One `--output` folder holds one assignment. `assign` stops when the folder holds another one. Use another folder, or `--force` to delete the old agent TSVs, but not while agents work from them.
-- When the two rules conflict, apply them in this order. First, keep one explorer per agent. Second, merge small explorers into one agent only when each is far below the fair share. Third, split one explorer across agents only when it is far above the fair share.
+- With at least as many agents as catalogs, each agent gets one explorer, so it reads one workflow. Each extra agent goes to the explorer with the most lines per agent that still has a batch to spare. When no batch is left to split, `assign` uses fewer agents than you asked for and says so.
+- With fewer agents than catalogs, explorers stay whole. `assign` takes the one with the most lines first and gives each to the agent with the fewest lines so far. A TSV with more than one explorer is `agent-NN-mixed.tsv`.
+- `assign` has no line limit. It prints the lines of each agent; run it with more or fewer `--agents` when the shares do not suit you.
+- One `--output` folder holds one assignment. `assign` stops when the folder holds another one. Use another folder, or `--force` to delete the old agent TSVs, but not while agents work from them. It never deletes or replaces a file that `assign` did not write.
 - Each agent proves its own share with `verify --assignment <its tsv>` before it reports. This checks the agent's batches of every catalog in the TSV.
 - An agent may use a helper script to pre-fill mechanical columns (counts, callers, census lines). It still reads each object and writes the meaning, purpose and target columns itself.
 - Ask each agent to report skill problems it hit. Fix the workflow before the next run, not during one: a changed object file changes its hash and voids its row.

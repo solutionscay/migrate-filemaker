@@ -516,6 +516,12 @@ class SeveralCatalogsTests(unittest.TestCase):
         self.assertIn("use --agents 4 or more", out)
         self.assertEqual(self.ok("verify", "--assignment", "out/agent-03-mixed.tsv").count("exactly once"), 2)
 
+    def test_assign_calls_two_catalogs_in_folders_of_one_name_mixed(self):
+        other = "migration/more/scripts/catalog.json"
+        self.ok("snapshot", "--objects", "migration/objects", "--kind", "tables", "--output", other)
+        self.ok(*self.assign(1, "scripts"), "--catalog", other)
+        self.assertEqual(list(self.assigned()[0]), ["agent-01-mixed.tsv"])
+
     def test_assign_one_catalog_keeps_its_file_names(self):
         self.ok(*self.assign(2, "scripts"))
         self.assertEqual(list(self.assigned()[0]), ["agent-01.tsv", "agent-02.tsv"])

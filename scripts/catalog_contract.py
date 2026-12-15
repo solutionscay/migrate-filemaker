@@ -328,7 +328,7 @@ def pack(weights: dict[Any, int], bins: int) -> list[list[Any]]:
 
 def share_batches(catalogs: dict[str, dict[str, int]], agents: int) -> list[list[tuple[str, str]]]:
     """Each agent's batches, from the lines of every batch of every catalog. One catalog per
-    agent when there are enough agents; if not, whole catalogs are merged, the smallest first."""
+    agent when there are enough agents; if not, whole catalogs are packed, the heaviest first."""
     totals = {name: sum(batches.values()) for name, batches in catalogs.items()}
     if agents < len(catalogs):
         return [[(name, batch) for name in group for batch in catalogs[name]]
@@ -366,7 +366,7 @@ def assign(args: argparse.Namespace) -> int:
     files: dict[str, str] = {}
     report = []
     for n, share in enumerate(shares, 1):
-        names = list(dict.fromkeys(explorers[catalog] for catalog, _ in share))
+        names = [explorers[catalog] for catalog in dict.fromkeys(catalog for catalog, _ in share)]
         # A run for one catalog needs no explorer in the file name.
         suffix = "" if len(catalogs) == 1 else f"-{names[0]}" if len(names) == 1 else "-mixed"
         text = io.StringIO(newline="")
