@@ -6,6 +6,14 @@ This document describes the XML paths and structure of a FileMaker Pro Database 
 
 `explode_ddr.py RAW_DIR OBJECTS` writes one text file per catalog item under each `<File>`, at `OBJECTS/<file>/<kind>/<id>-<name>.txt`, and lists them all in `OBJECTS/index.tsv` (`file, kind, id, name, folder, path, sha256, lines`). Each file starts with a header (`# <kind> <id>: <name>`, `# file:`, `# folder:` when the item is in a folder, `# source:` with the XML path) and then shows the element tree as indented `Tag attr=value` lines.
 
+A script shows each step as `<n>    <step text>`, with its records (`Script id=`, `Field table=`, `Calculation:` ...) on lines indented by 8 spaces. Each further line of a step text is also indented by 8 spaces and then starts with `| `. A record starts with an XML tag name, `(inactive)` or `refs:` in that column, never with `|`, so the two cannot be confused whatever the text holds. The `# step text:` header line marks files in this format:
+
+```text
+   1    Perform Script [ “Save”; Parameter: "first line
+        | Script id=5 name=Orphan" ]
+        Script id=2 name=Save
+```
+
 | XML catalog | Kind folder | One file per |
 |---|---|---|
 | `BaseTableCatalog` | `tables` | base table, with every field and its options |

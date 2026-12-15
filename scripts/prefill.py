@@ -20,10 +20,9 @@ one JSON file that explorers read. It is not a classification: no explorer CSV i
 
 Every entry also has source_id and source_hash, as in the explorer catalogs.
 
-A call is a `Script id=` line, matched by its id and the file it is in (`in=`, or the path
-list of a `ref=external` data source). A name alone never makes a caller, so files with the
-same script id or name do not mix. The list of external steps and the never-run test read
-English step names.
+A call is a `Script id=` line, matched by its id and the file it is in (`in=`). A name
+alone never makes a caller, so files with the same script id or name do not mix. The list of
+external steps and the never-run test read English step names.
 
 An existing output is kept: the run stops when it would change, unless --force is given.
 --force replaces only a file that this script wrote.
@@ -38,8 +37,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from catalog_contract import read_index  # noqa: E402
-from explode_ddr import _NOT_CODE, MARKER_NAME, one_line  # noqa: E402
-from parse_ddr import _strip_fm_extension, path_target_name  # noqa: E402
+from explode_ddr import _NOT_CODE, MARKER_NAME, STEP_TEXT_NOTE, one_line  # noqa: E402
 
 MADE_BY = "prefill.py"
 # The kinds that can start a script. A privilege set also names scripts, but calls none.
@@ -68,7 +66,7 @@ EXTERNAL_CODE = (
 
 # `<n>    <step>` or `<n> // <step>`, n right-aligned to 4 characters (explode_ddr.script).
 STEP = re.compile(r"(?= {0,3}\d)(?=.{4})( *\d+) (   |// )(.*)")
-STEP_TOKEN = re.compile(_NOT_CODE.pattern + r"|[\[\]]", re.S)
+TEXT_LINE = " " * 8 + "| "  # a further line of the step text
 SCRIPT = re.compile(r'Script id=(\S+)(?: name=("(?:.*)"|\S*))?(?: (ref|in)=(\S+))?$')
 FILE_REFERENCE = re.compile(r'FileReference id=\S+ name=("(?:.*)"|\S*)(?: ref=\S+)?$')
 ATTR = r'{}=("[^"]*"|\S+)'
@@ -90,62 +88,35 @@ def cell(lines, empty="none"):
     return "\n".join(dict.fromkeys(lines)) or empty
 
 
-def text_lines(lines):
-    """How many of a step's lines are its step text, or None when no bracket shows the end. The
-    rest of a text that runs over several lines has the indent of the records under the step,
-    so only the brackets tell: the text is `<name> [ ... ]`, and some steps add `[ ... ]` lines.
-
-    The end is the `]` that balances the text, with no `[` on the next line. One in a string or
-    comment does not count. After a `]` that closes nothing there is no sure end."""
-    text, depth = "\n".join(lines), 0
-    if not re.match(r"[^\n]*(\n\s*)?\[", text):
-        return 1  # a step with only a name
-    for m in STEP_TOKEN.finditer(text):
-        if m.group() == "[":
-            depth += 1
-        elif m.group() == "]":
-            if not depth:
-                return None
-            depth -= 1
-            if not depth and re.compile(r"\n(?!\s*\[)|\Z").match(text, m.end()):
-                return text.count("\n", 0, m.end()) + 1
-    return None
-
-
-def names_calls(text, calls):
-    """Whether a step text names the script of each call, once for each call: “name”, or
-    <unknown> when the reference has no name. A line of the text that itself looks like a
-    record does not count."""
-    text = "\n".join(line for line in text if not SCRIPT.fullmatch(line.strip()))
-    names = [f"“{call['name']}”" if call["name"] else "<unknown>" for call in calls]
-    return all(text.count(name) >= names.count(name) for name in names)
-
-
-def script_steps(lines):
+def script_steps(lines, marked=True):
     """[{n, on, name, text, options, calls, unclear}] for the body of a script object file.
-    `text` is the whole step text and `options` are the lines under it. When the two cannot be
-    told apart, every line is in `text`.
+    `text` is the whole step text and `options` are the records under it.
 
-    FileMaker's step text names each script the step calls. When the text has no clear end, or
-    does not name a script, `calls` is empty; `unclear` says that a line does read as a call."""
+    Objects from an older explode_ddr.py are not `marked`: nothing tells a line of the text from
+    a record. A step there keeps a call only when its text ends on the first line and names the
+    script, and no other line reads as a call. Any other step with such a line is `unclear`."""
     steps = []
     for line in lines:
         m = STEP.fullmatch(line)
         if m:
-            steps.append({"n": int(m.group(1)), "on": m.group(2) == "   ", "lines": [m.group(3)]})
+            steps.append({"n": int(m.group(1)), "on": m.group(2) == "   ",
+                          "text": [m.group(3)], "options": []})
+        elif steps and marked and line.startswith(TEXT_LINE):
+            steps[-1]["text"].append(line[len(TEXT_LINE):])
         elif steps:
-            steps[-1]["lines"].append(line[8:])
+            steps[-1]["options"].append(line[8:])
     for step in steps:
-        held = step.pop("lines")
-        step["name"] = re.split(r" ?\[", held[0], maxsplit=1)[0].strip()
-        # A comment step has no records, and its text has no brackets to count.
-        count = None if held[0].startswith("#") else text_lines(held)
-        step["text"] = "\n".join(held[:count])
-        step["options"] = held[count:] if count else []
-        calls = step_calls(step, held[count or 0:])
-        sure = bool(count) and names_calls(held[:count], calls)
-        step["calls"] = calls if sure else []
-        step["unclear"] = bool(calls) and not sure
+        first = step["text"][0]
+        step["name"] = re.split(r" ?\[", first, maxsplit=1)[0].strip()
+        step["calls"], step["unclear"] = step_calls(step), False
+        if not marked:
+            calls, one_line_text = step["calls"], first.endswith(" ]")
+            if not (one_line_text and len(calls) == 1 and f"“{calls[0]['name']}”" in first):
+                step["calls"], step["unclear"] = [], bool(calls)
+            if not one_line_text:
+                step["text"] += step["options"]
+                step["options"] = []
+        step["text"] = "\n".join(step["text"])
     return steps
 
 
@@ -194,34 +165,30 @@ def external_effects(step):
 
 class CallReader:
     """Reads the lines of one step, button or trigger; gives the call with its data source,
-    whose name and paths are on the lines above the `Script id=` line."""
+    whose name is on a line above the `Script id=` line."""
 
     def __init__(self):
-        self.source, self.paths = "", []
+        self.source = ""
 
-    def read(self, line, above):
-        """{id, name, ref, in, source, paths} when the line is a call, else None."""
+    def read(self, line):
+        """{id, name, ref, in, source} when the line is a call, else None."""
         m = FILE_REFERENCE.fullmatch(line)
         if m:
-            self.source, self.paths = unquote(m.group(1)), []
-        # The paths are in <UniversalPathList>, or in older DDRs in <PathList><Path>.
-        m = re.fullmatch(r"(?:UniversalPathList: |Path: |\| )(\w+:.*)", line)
-        if m and any(held.startswith("FileReference ") for held in above):
-            self.paths.append(m.group(1))
+            self.source = unquote(m.group(1))
         m = SCRIPT.fullmatch(line)
         if not m:
             return None
         return {"id": m.group(1), "name": unquote(m.group(2)),
                 "ref": m.group(4) if m.group(3) == "ref" else "",
                 "in": m.group(4) if m.group(3) == "in" else "",
-                "source": self.source, "paths": self.paths}
+                "source": self.source}
 
 
-def step_calls(step, lines):
-    """The calls of one step in `lines`. Perform Script on Server with Callback has two. Install
-    OnTimer Script with script id 0 stops the timer: it calls nothing."""
+def step_calls(step):
+    """The calls of one step. Perform Script on Server with Callback has two. Install OnTimer
+    Script with script id 0 stops the timer: it calls nothing."""
     reader = CallReader()
-    calls = [reader.read(line, above) for line, above in tree(lines)]
+    calls = [reader.read(line) for line, _ in tree(step["options"])]
     return [call for call in calls if call
             and not (step["name"] == "Install OnTimer Script" and call["id"] == "0")]
 
@@ -260,7 +227,7 @@ def tree_calls(lines):
     for line, above in tree(lines):
         if line.startswith(("Step ", "Trigger ")):
             reader = CallReader()
-        call = reader.read(line, above)
+        call = reader.read(line)
         if not call:
             continue
         place, live = "", True
@@ -305,26 +272,15 @@ def layout_occurrences(lines):
 
 def build(objects):
     rows = [row for row in read_index(objects) if row["kind"] in CALLER_KINDS]
-    scripts, layouts, by_name, folders = {}, {}, {}, {}
+    scripts, layouts, by_name = {}, {}, {}
     for row in rows:
         row["folder_name"] = row["path"].split("/", 1)[0]
-        folders[_strip_fm_extension(row["file"]).lower()] = row["folder_name"]
         if row["kind"] == "scripts":
             key = f"{row['folder_name']}/scripts/{row['id']}"
             scripts[key] = {"source_id": row["path"], "source_hash": row["sha256"], "calls": [],
                             "callers": {}, "external": [], "caller_refs": [], "check": []}
             scripts[key]["name"] = row["name"]
             by_name.setdefault(row["name"], []).append(key)
-
-    def resolve(call):
-        """Find the file of a `ref=external` call whose path list names a file of the set, as
-        when a `$$variable` path follows it. The script there must have the same id and name."""
-        for path in call["paths"] if call["ref"] == "external" else ():
-            folder = folders.get(_strip_fm_extension(path_target_name(path)).lower())
-            target = scripts.get(f"{folder}/scripts/{call['id']}")
-            if target and target["name"] == call["name"]:
-                call.update({"ref": "", "in": folder})
-                return
 
     def record(row, call, place, live):
         """Put one call on the script it starts."""
@@ -340,13 +296,13 @@ def build(objects):
             target["callers"][path] = target["callers"].get(path, False) or live
             target["caller_refs"].append(f"{path} ({place})")
 
+    old = 0
     for row in rows:
         lines = (objects / row["path"]).read_text(encoding="utf-8").split("\n")
         start = lines.index("")  # the header ends at the first empty line
         header, body = lines[:start], lines[start + 1:]
         if row["kind"] != "scripts":
             for call, place, live in tree_calls(body):
-                resolve(call)
                 record(row, call, place if live else f"{place}, disabled", live)
             if row["kind"] == "layouts":
                 own, portal, lookup = layout_occurrences(body)
@@ -357,7 +313,9 @@ def build(objects):
         entry = scripts[f"{row['folder_name']}/scripts/{row['id']}"]
         entry["in_menu"] = any(line.startswith("# options: ") and "includeInMenu=True" in line
                                for line in header)
-        steps = script_steps(body)
+        marked = f"# {STEP_TEXT_NOTE}" in header
+        old += not marked
+        steps = script_steps(body, marked)
         mark_dead(steps)
         for step in steps:
             if step["text"].startswith("#"):
@@ -367,7 +325,6 @@ def build(objects):
                 entry["check"].append(f"step {step['n']}: the end of the step text is not clear; "
                                       "read the step for calls")
             for call in calls:
-                resolve(call)
                 place = call_place(step, call)
                 if call["ref"]:
                     text = f"unresolved: scripts/{call['id']} ({place}, ref={call['ref']})"
@@ -390,6 +347,9 @@ def build(objects):
                 elif dead != "disabled":
                     entry["check"].append(f"never runs ({dead}), not in external: {text}")
 
+    if old:
+        print(f"WARNING: {old} script object files come from an older explode_ddr.py. Calls can be "
+              "missing: see check, or explode the DDR again", file=sys.stderr)
     for entry in scripts.values():
         del entry["name"]
         none_found = "none found (in Scripts menu)" if entry.pop("in_menu") else "none found"

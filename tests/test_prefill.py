@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import prefill  # noqa: E402
-from explode_ddr import Exploder  # noqa: E402
+from explode_ddr import STEP_TEXT_NOTE, Exploder  # noqa: E402
 
 FIXTURE = ROOT / "tests" / "fixtures" / "prefill"
 FRONT = "objects/Front.fmp12"
@@ -44,7 +44,7 @@ class PrefillTests(unittest.TestCase):
 
     def test_a_call_that_does_not_resolve_is_marked(self):
         self.assertEqual(self.script("Front.fmp12/scripts/2")["calls"].split("\n"), [
-            # ref=external, but the path list names Back and the id and name agree.
+            # The path list is `file:Back $$BackPath`.
             "Back.fmp12/scripts/3 (step 1, data source Back By Variable)",
             "unresolved: scripts/5 (step 2, data source Only Variable, ref=external)",
             "unresolved: scripts/99 (step 3, ref=missing)",
@@ -166,137 +166,101 @@ class PrefillVariantTests(unittest.TestCase):
     def object_text(self, path):
         return (self.objects / path).read_text(encoding="utf-8")
 
-    def test_step_text_that_looks_like_a_record_is_not_a_call(self):
+    def build_old(self):
+        """build(), with the script objects as an explode_ddr.py without the text marker wrote them."""
+        self.build()
+        for path in self.objects.glob("*/scripts/*.txt"):
+            text = path.read_text(encoding="utf-8").replace(f"# {STEP_TEXT_NOTE}\n", "")
+            path.write_text(text.replace("\n        | ", "\n        "), encoding="utf-8")
+        with contextlib.redirect_stderr(io.StringIO()) as self.stderr:
+            return prefill.build(self.objects)
+
+    def test_no_line_of_a_step_text_is_a_record(self):
         fake = "Script id=5 name=Orphan"
-        for expression in (f'"first line\n{fake}\nlast line"',
-                           f'"one ]\n{fake}\n]"',
-                           f'$x[1] // see [ this ]\n{fake}\n& ""',
-                           f'$x // the last ]\n& "{fake}\n{fake}\n"'):
-            with self.subTest(expression=expression):
-                self.setUp()
-                step = self.steps(1, "Set Variable")[0]
-                step.find("StepText").text = f"Set Variable [ $a; Value:{expression} ]"
-                step.find("Value/Calculation").text = expression
-                scripts = self.build()["scripts"]
-                self.assertIn("\n        Script id=5 name=Orphan", self.object_text("Front.fmp12/scripts/1-Start.txt"))
-                self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
-                self.assertNotIn("scripts/5", scripts["Front.fmp12/scripts/1"]["calls"])
-
-    def test_the_record_under_a_multiline_text_is_a_call(self):
-        for parameter in ('"first\nScript id=5 name=Orphan\nlast"', "$a // a note\n& $b"):
-            with self.subTest(parameter=parameter):
-                self.setUp()
-                self.steps(1)[0].find("StepText").text = f"Perform Script [ “Shared Name”; Parameter: {parameter} ]\n[ Extra ]"
-                scripts = self.build()["scripts"]
-                self.assertIn("Front.fmp12/scripts/2 (step 1)", scripts["Front.fmp12/scripts/1"]["calls"])
-                self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
-
-    def test_a_step_text_without_a_clear_end_asserts_no_call(self):
-        self.steps(1)[0].find("StepText").text = 'Perform Script [ “Shared Name”; Parameter: "cut short'
-        entry = self.build()["scripts"]["Front.fmp12/scripts/1"]
-        self.assertNotIn("(step 1)", entry["calls"])
-        self.assertIn("step 1: the end of the step text is not clear; read the step for calls", entry["check"])
-
-    def test_only_a_balanced_bracket_ends_the_step_text(self):
-        unclear = "step 1: the end of the step text is not clear; read the step for calls"
-        note = "Perform Script [ “Shared Name”; Parameter: 1 // note ]"
-        fake = "Script id=5 name=Orphan"
-        for rest, balanced in (
-            (f'\n& "{fake}\n{fake}\n" ]', True),
-            (f"\n[ 1 ]\n{fake}\n& $x ]", True),
-            ("", False),
-            # A `[ ... ]` line after the comment does not balance the text either.
-            (f'\n[ "first line\n{fake}\nlast line" ]', False),
-            (f"\n[ 1 ]\n{fake}", False),
-            ("\n[ Extra ]", False),
-            (f"\n{fake}", False),
-            ('\nScript id=5 name="Shared Name"', False),
-            (f'\n& "first line\n{fake}\ntruncated', False),
-            (f'\n& "first line\n  {fake}\ntruncated', False),
-        ):
+        for rest in (f'"first\n{fake}\nlast" ]\n[ Select ]',
+                     f'"one ]\n{fake}\n]" ]',
+                     f"$x[1] // see [ this ]\n{fake} ]",
+                     f"1 // note ]\n[ 1 ]\n{fake}",
+                     f'1 ]\n  [ "first\n  {fake}\nlast" ]',
+                     f"$a ]\n{fake}",
+                     '$a ]\nScript id=5 name="Shared Name"',
+                     "$a & “Orphan” ]\n" + fake,
+                     f'"cut short\n| {fake}\n          | {fake}',
+                     f"$a ]\n\n\t{fake}\n   6    Perform Script [ “Orphan” ]\n        {fake}"):
             with self.subTest(rest=rest):
                 self.setUp()
-                self.steps(1)[0].find("StepText").text = note + rest
+                self.steps(1)[0].find("StepText").text = f"Perform Script [ “Shared Name”; Parameter: {rest}"
+                variable = self.steps(1, "Set Variable")[0]
+                variable.find("StepText").text = f"Set Variable [ $a; Value:{rest}"
                 scripts = self.build()["scripts"]
                 entry = scripts["Front.fmp12/scripts/1"]
-                self.assertEqual("Front.fmp12/scripts/2 (step 1)" in entry["calls"], balanced)
-                self.assertEqual(unclear not in entry["check"], balanced)
+                self.assertEqual(entry["calls"].split("\n")[0], "Front.fmp12/scripts/2 (step 1)")
+                self.assertEqual([line for line in entry["calls"].split("\n") if "(step 6" in line], [])
                 self.assertNotIn("scripts/5", entry["calls"])
+                self.assertNotIn("not clear", "\n".join(entry["check"]))
                 self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
 
-    def test_a_group_on_the_next_line_belongs_to_the_step_text(self):
-        for indent in ("", "  ", "\t", "\n "):
-            with self.subTest(indent=indent):
-                self.setUp()
-                self.steps(1)[0].find("StepText").text = (
-                    "Perform Script [ “Shared Name”; Parameter: 1 // interior comment ]\n + 2 ]\n"
-                    f'{indent}[ "first line\nScript id=5 name=Orphan\nlast line" ]')
-                scripts = self.build()["scripts"]
-                self.assertIn("Front.fmp12/scripts/2 (step 1)", scripts["Front.fmp12/scripts/1"]["calls"])
-                self.assertNotIn("scripts/5", scripts["Front.fmp12/scripts/1"]["calls"])
-                self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
+    def callback_pair(self):
+        """Two DDR steps: the first calls scripts 5 and 2. The second calls 2, and the last line of
+        its text reads as the record of script 5. An older explode_ddr.py wrote the same bytes."""
+        text = "Perform Script on Server with Callback [ “Orphan”; Callback: “Shared Name” ]"
+        for fake in (False, True):
+            self.setUp()
+            step = self.steps(1)[0]
+            step.set("name", "Perform Script on Server with Callback")
+            step.find("StepText").text = text + ("\nScript id=5 name=Orphan" if fake else "")
+            if not fake:
+                step.insert(1, ET.Element("Script", {"id": "5", "name": "Orphan"}))
+            yield fake
 
-    def test_a_bracket_that_closes_nothing_makes_the_end_unclear(self):
-        cut = '& "first line\nScript id=5 name=Orphan\ntruncated'
-        for text in (f"Perform Script ] [ “Shared Name”; Parameter: $values[1]\n{cut}",
-                     f"Perform Script [ “Shared Name”; Parameter: $a ]\n{cut}",
-                     'Perform Script [ “Shared Name”; Parameter: $a ]\nScript id=5 name="',
-                     'Perform Script [ “Shared Name”; Parameter: $a ]\nScript id=5 name="Shared Name"',
-                     "Perform Script [ “Shared Name”; Parameter: $a ]\nScript id=5 ref=external",
-                     'Perform Script [ “Shared Name”; Parameter: $a ]\n'
-                     '& "first line\nScript id=5 name="Shared Name"\n" ]'):
+    def test_a_record_and_a_text_line_that_reads_the_same_differ(self):
+        texts = []
+        for fake in self.callback_pair():
+            scripts = self.build()["scripts"]
+            texts.append(self.object_text("Front.fmp12/scripts/1-Start.txt"))
+            entry = scripts["Front.fmp12/scripts/1"]
+            self.assertIn("Front.fmp12/scripts/2 (step 1)", entry["calls"])
+            self.assertEqual("Front.fmp12/scripts/5 (step 1)" in entry["calls"], not fake)
+            self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"] == "none found", fake)
+        self.assertIn("\n        Script id=5 name=Orphan\n", texts[0])
+        self.assertIn("\n        | Script id=5 name=Orphan\n", texts[1])
+
+    def test_old_objects_give_no_call_when_the_text_can_go_on(self):
+        unclear = "step 1: the end of the step text is not clear; read the step for calls"
+        texts = []
+        for fake in self.callback_pair():
+            scripts = self.build_old()["scripts"]
+            texts.append(self.object_text("Front.fmp12/scripts/1-Start.txt"))
+            self.assertNotIn("(step 1)", scripts["Front.fmp12/scripts/1"]["calls"])
+            self.assertIn(unclear, scripts["Front.fmp12/scripts/1"]["check"])
+            self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
+        self.assertEqual(texts[0], texts[1])
+        for text in ('Perform Script [ “Shared Name”; Parameter: "a\nScript id=5 name=Orphan\nb" ]',
+                     "Perform Script [ “Shared Name”; Parameter: $a ]\nScript id=5 name=Orphan",
+                     'Perform Script [ “Shared Name”; Parameter: "a\nb" ]'):
             with self.subTest(text=text):
                 self.setUp()
                 self.steps(1)[0].find("StepText").text = text
-                scripts = self.build()["scripts"]
-                entry = scripts["Front.fmp12/scripts/1"]
+                entry = self.build_old()["scripts"]["Front.fmp12/scripts/1"]
                 self.assertNotIn("(step 1)", entry["calls"])
-                self.assertIn("step 1: the end of the step text is not clear; read the step for calls",
-                              entry["check"])
-                self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
+                self.assertIn(unclear, entry["check"])
+        self.assertIn("older explode_ddr.py", self.stderr.getvalue())
 
-    def test_a_bracket_in_a_record_does_not_change_the_end(self):
-        step = self.steps(1)[0]
-        step.find("StepText").text = "Perform Script [ “Export]” ]"
-        step.find("Script").set("name", "Export]")
-        self.front.find(".//ScriptCatalog/Script[@id='2']").set("name", "Export]")
-        entry = self.build()["scripts"]["Front.fmp12/scripts/1"]
-        self.assertIn("Script id=2 name=Export]\n", self.object_text("Front.fmp12/scripts/1-Start.txt"))
-        self.assertIn("Front.fmp12/scripts/2 (step 1)", entry["calls"])
-        self.assertNotIn("step 1:", "\n".join(entry["check"]))
+    def test_old_objects_keep_the_calls_of_one_line_steps(self):
+        new = self.build()["scripts"]["Front.fmp12/scripts/1"]
+        self.setUp()
+        old = self.build_old()["scripts"]["Front.fmp12/scripts/1"]
+        for column in ("calls", "external", "check"):
+            self.assertEqual(old[column], new[column])
 
-    def test_records_are_no_code_when_the_text_does_not_name_the_script(self):
+    def test_a_record_is_no_code(self):
         step = self.steps(1)[1]
         step.find("FileReference").set("name", "MBS(1)")
-        step.find("StepText").text = 'Perform Script [ "Save" ]'
-        entry = self.build()["scripts"]["Front.fmp12/scripts/1"]
-        self.assertNotIn("(step 2", entry["calls"])
-        self.assertNotIn("MBS (step 2)", entry["external"])
-        self.assertIn("step 2: the end of the step text is not clear; read the step for calls",
-                      entry["check"])
-
-    def test_a_balanced_callback_text_with_a_comment_keeps_both_calls(self):
-        step = self.steps(1)[0]
-        step.set("name", "Perform Script on Server with Callback")
-        step.find("StepText").text = ("Perform Script on Server with Callback [ “Shared Name”; "
-                                      "Parameter: 1 // note ]\n + 2; Callback: “Tick” ]")
-        ET.SubElement(step, "Script", {"id": "3", "name": "Tick"})
-        entry = self.build()["scripts"]["Front.fmp12/scripts/1"]
-        self.assertEqual([line for line in entry["calls"].split("\n") if line.endswith("(step 1)")],
-                         ["Front.fmp12/scripts/2 (step 1)", "Front.fmp12/scripts/3 (step 1)"])
-        self.assertNotIn("step 1:", "\n".join(entry["check"]))
-
-    def test_a_cut_text_of_a_step_that_calls_nothing(self):
-        for rest in ("\nScript id=5 name=Orphan", '\n& "a\n  Script id=5 name=Orphan\ntruncated'):
-            with self.subTest(rest=rest):
-                self.setUp()
-                step = self.steps(1, "Set Variable")[0]
-                step.find("StepText").text = f"Set Variable [ $a; Value:1 // note ]{rest}"
-                scripts = self.build()["scripts"]
-                self.assertEqual(scripts["Front.fmp12/scripts/5"]["callers"], "none found")
-                self.assertNotIn("scripts/5", scripts["Front.fmp12/scripts/1"]["calls"])
-                self.assertIn("step 6: the end of the step text is not clear; read the step for calls",
-                              scripts["Front.fmp12/scripts/1"]["check"])
+        for build in (self.build, self.build_old):
+            step.find("StepText").text = 'Perform Script [ "Save" ]'
+            self.assertNotIn("MBS (step 2)", build()["scripts"]["Front.fmp12/scripts/1"]["external"])
+            shutil.rmtree(self.root / "ddr")
+            shutil.rmtree(self.objects)
 
     def test_escaped_quotes_and_block_comments_in_a_step_text(self):
         self.steps(1)[0].find("StepText").text = (
