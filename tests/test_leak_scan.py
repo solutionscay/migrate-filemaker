@@ -23,6 +23,7 @@ FIXTURE_SETS = {
     "mini": [FIXTURES / "mini_ddr.xml"],
     "relationship_options": [FIXTURES / "relationship_options.xml"],
     "two_file": sorted((FIXTURES / "two_file").glob("*.xml")),
+    "prefill": sorted((FIXTURES / "prefill").glob("*.xml")),
 }
 
 # Planted values. Each is joined from parts so that no literal of it is in this file.

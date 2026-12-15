@@ -1,0 +1,188 @@
+import contextlib
+import io
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import prefill  # noqa: E402
+from explode_ddr import Exploder  # noqa: E402
+
+FIXTURE = ROOT / "tests" / "fixtures" / "prefill"
+FRONT = "objects/Front.fmp12"
+
+
+class PrefillTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.folder.cleanup)
+        cls.objects = Path(cls.folder.name) / "objects"
+        with contextlib.redirect_stdout(io.StringIO()):
+            exploder = Exploder(str(cls.objects))
+            list(exploder.explode([str(p) for p in sorted(FIXTURE.glob("*.xml"))]))
+            exploder.write_index()
+        cls.data = prefill.build(cls.objects)
+
+    def script(self, key):
+        return self.data["scripts"][key]
+
+    def test_calls_have_the_step_the_data_source_and_the_timer_interval(self):
+        self.assertEqual(self.script("Front.fmp12/scripts/1")["calls"].split("\n"), [
+            "Front.fmp12/scripts/2 (step 1)",
+            "Back.fmp12/scripts/2 (step 2, data source Backend Link)",
+            "Front.fmp12/scripts/3 (OnTimer step 3, interval .5)",
+            "Front.fmp12/scripts/3 (step 16)",
+        ])
+        self.assertEqual(self.script("Front.fmp12/scripts/5")["calls"], "none")
+
+    def test_a_call_that_does_not_resolve_is_marked(self):
+        self.assertEqual(self.script("Front.fmp12/scripts/2")["calls"].split("\n"), [
+            # ref=external, but the path list names Back and the id and name agree.
+            "Back.fmp12/scripts/3 (step 1, data source Back By Variable)",
+            "unresolved: scripts/5 (step 2, data source Only Variable, ref=external)",
+            "unresolved: scripts/99 (step 3, ref=missing)",
+        ])
+
+    def test_callers_do_not_mix_files_that_share_ids_and_names(self):
+        callers = {key: entry["callers"].split("\n") for key, entry in self.data["scripts"].items()}
+        self.assertEqual(callers, {
+            "Front.fmp12/scripts/1": [f"{FRONT}/custom-menus/20-File_Menu.txt",
+                                      f"{FRONT}/file/0-options.txt"],
+            "Front.fmp12/scripts/2": [f"{FRONT}/scripts/1-Start.txt"],
+            "Front.fmp12/scripts/3": [f"{FRONT}/layouts/5-Invoice.txt", f"{FRONT}/scripts/1-Start.txt"],
+            "Front.fmp12/scripts/4": [f"{FRONT}/layouts/5-Invoice.txt (dead code)",
+                                      f"{FRONT}/scripts/1-Start.txt (dead code)"],
+            "Front.fmp12/scripts/5": ["none found"],
+            "Back.fmp12/scripts/1": ["none found (in Scripts menu)"],
+            "Back.fmp12/scripts/2": [f"{FRONT}/layouts/5-Invoice.txt", f"{FRONT}/scripts/1-Start.txt"],
+            "Back.fmp12/scripts/3": [f"{FRONT}/scripts/2-Shared_Name.txt"],
+            "Back.fmp12/scripts/4": ["none found"],
+            "Back.fmp12/scripts/5": ["none found"],
+        })
+
+    def test_caller_refs_name_the_step_button_and_trigger(self):
+        self.assertEqual(self.script("Front.fmp12/scripts/3")["caller_refs"], [
+            f"{FRONT}/layouts/5-Invoice.txt (trigger OnRecordLoad)",
+            f"{FRONT}/layouts/5-Invoice.txt (Field key 2, trigger OnObjectModify)",
+            f"{FRONT}/scripts/1-Start.txt (OnTimer step 3, interval .5)",
+            f"{FRONT}/scripts/1-Start.txt (step 11, disabled)",
+            f"{FRONT}/scripts/1-Start.txt (step 16)",
+        ])
+        self.assertIn(f"{FRONT}/layouts/5-Invoice.txt (Button key 6)",
+                      self.script("Back.fmp12/scripts/2")["caller_refs"])
+        self.assertEqual(self.script("Front.fmp12/scripts/1")["caller_refs"], [
+            f"{FRONT}/custom-menus/20-File_Menu.txt (menu item)",
+            f"{FRONT}/file/0-options.txt (trigger OnFirstWindowOpen)",
+        ])
+
+    def test_external_skips_comments_strings_and_steps_that_never_run(self):
+        self.assertEqual(self.script("Front.fmp12/scripts/1")["external"].split("\n"), [
+            "ExecuteSQL (step 6)", "MBS (step 8)", "<Function Missing> (step 8)",
+            "Insert from URL (step 9)", "Perform Script on Server (step 16)",
+        ])
+        self.assertEqual(self.script("Back.fmp12/scripts/5")["external"], "Export Records (step 1)")
+
+    def test_check_lists_what_an_explorer_must_settle(self):
+        self.assertEqual(self.script("Front.fmp12/scripts/1")["check"], [
+            "never runs (disabled), not in calls: Front.fmp12/scripts/3 (step 11)",
+            "never runs (after Exit Script step 13), not in calls: Front.fmp12/scripts/4 (step 14)",
+            "never runs (after Exit Script step 17), not in calls: Front.fmp12/scripts/4 (step 18)",
+            "never runs (after Exit Script step 17), not in external: Open URL (step 19)",
+        ])
+        self.assertEqual(self.script("Front.fmp12/scripts/2")["check"], ["Perform Script by name (step 4)"])
+        self.assertEqual(self.script("Back.fmp12/scripts/5")["check"], [
+            f"possible caller: {FRONT}/scripts/2-Shared_Name.txt (step 2, data source Only Variable) "
+            "names this script through an unresolved data source"])
+
+    def test_layout_tells_portal_from_lookup_occurrences(self):
+        entry = self.data["layouts"]["Front.fmp12/layouts/5"]
+        self.assertEqual(entry["layout_to"], "Invoices")
+        self.assertEqual(entry["portal_tos"], ["Lines", "Line Products"])
+        self.assertEqual(entry["lookup_tos"], ["Customers", "Payments"])
+
+    def test_entries_carry_the_identity_of_the_index(self):
+        rows = {row["path"]: row["sha256"] for row in prefill.read_index(self.objects)
+                if row["kind"] in ("scripts", "layouts")}
+        entries = [*self.data["scripts"].values(), *self.data["layouts"].values()]
+        self.assertEqual({e["source_id"]: e["source_hash"] for e in entries}, rows)
+
+    def dead(self, *steps):
+        parsed = prefill.script_steps(
+            f"{n:>4} {'// ' if step.startswith('//') else '   '}{step.lstrip('/')}"
+            for n, step in enumerate(steps, 1))
+        prefill.mark_dead(parsed)
+        return [step["n"] for step in parsed if step["dead"]]
+
+    def test_never_run_follows_the_blocks(self):
+        self.assertEqual(self.dead("If [ 1 ]", "Exit Script [  ]", "Beep", "Else", "Beep", "End If", "Beep"), [3])
+        self.assertEqual(self.dead("Loop", "Halt Script", "If [ 1 ]", "Beep", "End If", "End Loop", "Beep"),
+                         [3, 4, 5])
+        self.assertEqual(self.dead("//Exit Script [  ]", "Beep"), [1])
+        # A disabled End If: the blocks are not known, so only disabled steps are dead.
+        self.assertEqual(self.dead("If [ 1 ]", "Exit Script [  ]", "//End If", "Beep"), [3])
+
+    def test_names_with_quotes_and_both_scripts_of_a_callback_step(self):
+        lines = ["   1    Perform Script on Server with Callback [ … ]",
+                 '        Script id=7 name="Say "hi" in=x now" in=Back.fmp12',
+                 "        Script id=8 ref=external"]
+        calls = prefill.step_calls(prefill.script_steps(lines)[0])
+        self.assertEqual([(c["id"], c["name"], c["in"], c["ref"]) for c in calls],
+                         [("7", 'Say "hi" in=x now', "Back.fmp12", ""), ("8", "", "", "external")])
+
+
+class PrefillOutputTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "explode_ddr.py"), str(FIXTURE),
+                        str(self.root / "objects")], check=True, capture_output=True)
+        self.output = self.root / "explorers" / "prefill.json"
+
+    def run_script(self, *extra):
+        return subprocess.run([sys.executable, str(ROOT / "scripts" / "prefill.py"),
+                               str(self.root / "objects"), "--output", str(self.output), *extra],
+                              capture_output=True, text=True)
+
+    def test_writes_one_file_and_a_second_run_leaves_it(self):
+        first = self.run_script()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn("10 scripts, 1 layouts", first.stdout)
+        self.assertEqual([p.name for p in self.output.parent.iterdir()], ["prefill.json"])
+        again = self.run_script()
+        self.assertEqual(again.returncode, 0)
+        self.assertIn("unchanged", again.stdout)
+
+    def test_another_result_needs_force(self):
+        self.output.parent.mkdir()
+        old = json.dumps({"made_by": "prefill.py", "scripts": {}, "layouts": {}})
+        self.output.write_text(old, encoding="utf-8")
+        refused = self.run_script()
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("--force", refused.stderr)
+        self.assertEqual(self.output.read_text(encoding="utf-8"), old)
+        self.assertEqual(self.run_script("--force").returncode, 0)
+        self.assertTrue(json.loads(self.output.read_text(encoding="utf-8"))["scripts"])
+
+    def test_a_file_it_did_not_write_is_never_replaced(self):
+        self.output.parent.mkdir()
+        for content in ("source_id,source_hash\n", "[]", '{"entries": []}'):
+            self.output.write_text(content, encoding="utf-8")
+            for extra in ((), ("--force",)):
+                result = self.run_script(*extra)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("did not write it", result.stderr)
+                self.assertEqual(self.output.read_text(encoding="utf-8"), content)
+        self.output.unlink()
+        self.output.symlink_to(self.root / "elsewhere.json")  # dangling
+        self.assertEqual(self.run_script("--force").returncode, 1)
+        self.assertFalse((self.root / "elsewhere.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
