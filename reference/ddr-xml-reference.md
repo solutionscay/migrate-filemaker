@@ -647,7 +647,7 @@ This catalog lists references to other files or databases that the current FM fi
 - `pathList`: An attribute (not a child element) that holds the targets FM tries, in order, when it opens the reference. Entries use a scheme prefix: `file:`, `fmnet:/`, `filemac:/`, `filewin:/`. The parser emits them as `paths`.
 - `link`: Present on some entries in real FileMaker 22 DDRs (attribute sets seen: `id name pathList` and `id link name pathList`, per the comment on issue #2). Its meaning is unconfirmed. The parser keeps it verbatim as `link`, and does not use it for resolution.
 
-What the scripts write from these paths: `explode_ddr.py` keeps each path but writes `<user>` in place of a home folder name (`filemac:/<volume>/Users/<user>/...`, `filewin:/C:/Users/<user>/...`). Resolution uses only the last segment, so it does not change. `parse_ddr.py` keeps the paths as the DDR has them in its specs (`paths`, `matched_path`), and names each input by its file name in `00_topology.json`. Keep the specs in the ignored DDR staging folder.
+What the scripts write from these paths: `explode_ddr.py` keeps each path but writes `<user>` in place of a home folder name (`filemac:/<volume>/Users/<user>/...`, `filewin:/C:/Users/<user>/...`). Resolution uses only the last segment, so it does not change. `parse_ddr.py` writes the same marker in its specs (`paths`, `matched_path`), and names each input by its file name in `00_topology.json`.
 
 One helper, `reference_paths()`, reads a `FileReference`'s paths in any of three shapes: the `pathList` attribute (the catalog), the text of a `UniversalPathList` child (External value lists), and `PathList > Path` children (older docs; not seen in a real DDR).
 

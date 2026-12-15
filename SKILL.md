@@ -11,7 +11,7 @@ Take the DDR apart into every object, read every object, and write the migration
 
 1. Record what the FileMaker solution does, as written, with the object file as evidence. Do not judge whether its logic is correct. That is not the job.
 2. Label each statement in an artifact as fact (from an object file), inference, product decision, or unavailable. Never invent behavior the DDR does not show.
-3. The raw DDR stays out of git; the parsed objects (`migration/objects/`) are committed. Raw DDR XML is client data.
+3. The raw DDR stays out of git; the parsed objects (`migration/objects/`) are committed.
 4. Write the artifacts in the user's language. Keep these in English: template headings, CSV column names, and enum and code values (`fact`, `inference`, `drop-candidate`, `unused`, `none found`, `unresolved`, `none` and the like). Scripts and later steps match these strings exactly. Copy FileMaker names and ids as the object file has them. When an artifact names another FileMaker file, write its file name (`Data.fmp12`), not the folder, volume or host path it was opened from.
 
 ## Paths
@@ -24,7 +24,7 @@ RAW_DIR="filemaker-source/ddr"       # the DDR XML files, plus Summary.xml when 
 OUT_DIR="migration"                  # everything this skill writes; committed
 ```
 
-Before Step 1, copy [templates/migration.gitignore](templates/migration.gitignore) to the repository root as `.gitignore`, or add its lines to the one there. It ignores the raw DDR, Save-as-XML, specs, source databases, exported rows and container files, and keeps `migration/` trackable.
+Before Step 1, copy [templates/migration.gitignore](templates/migration.gitignore) to the repository root as `.gitignore`, or add its lines to the one there. It ignores the raw DDR folder and machine files (`.DS_Store`, `Thumbs.db`).
 
 `SKILL_DIR` belongs to the machine that runs the skill. Never write its expanded value, a home folder or any other absolute path into a file: not into an artifact, a CSV, a `--catalog` argument that `assign` stores, or a hand-off note for other agents. In a hand-off, give the settings above as written.
 
@@ -147,8 +147,7 @@ Before the repository is made public, review what a text scan cannot judge:
 - People's names and e-mail addresses in `objects/*/accounts/` (the file names too), `objects/index.tsv`, `objects/unresolved.tsv`, the catalogs and `explorers/security/csv/`.
 - Servers, paths and auto-login accounts in `data-sources/`, `base-directories/` and `file/0-options.txt`.
 - Keys, URLs, mail servers and addresses in script, calculation and layout text.
-- Data exports. Rows are client data and stay in ignored staging; a committed manifest holds counts and hashes only.
-- Screenshots and container files: window titles, user names, paths and image metadata.
+- Data exports, screenshots and container files: people's names, window titles, paths and image metadata.
 - Hand-off and session notes (`CONVENTIONS.md`, `AGENTS.md`, `CLAUDE.md`).
 
 ## Done when

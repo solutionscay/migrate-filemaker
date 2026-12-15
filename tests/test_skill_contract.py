@@ -514,7 +514,8 @@ class CommitPolicyGuidanceTests(unittest.TestCase):
         for relative in ("SKILL.md", "README.md", "README.ja.md", "templates/03_migration_plan.md"):
             text = self.read(relative)
             for stricter in ("Keep both out of version control", "どちらもバージョン管理に入れない",
-                             "Never commit raw DDR exports", "private repository"):
+                             "Never commit raw DDR exports", "private repository", "client data",
+                             "クライアントのデータ", "ignored staging", "private staging"):
                 self.assertNotIn(stricter, text, relative)
 
     def test_paths_are_root_relative_and_skill_dir_stays_on_the_machine(self):
@@ -540,7 +541,7 @@ class CommitPolicyGuidanceTests(unittest.TestCase):
         self.assertIn("--   objects: objects/index.tsv", self.read("templates/04_database_schema.sql"))
         self.assertIn("relative link to a reviewed image", self.read("templates/06_ui_spec.md"))
         self.assertIn("do not copy people's names or e-mail addresses", self.read("templates/08_auth_roles.md"))
-        self.assertIn("counts and content hashes only", self.read("templates/03_migration_plan.md"))
+        self.assertIn("with no home folder, user or host name", self.read("templates/03_migration_plan.md"))
         self.assertIn("not the folder, volume or host path", self.read("workflows/fm-file-explorer.md"))
         self.assertIn("Keep them in the identity columns", self.read("workflows/fm-security-explorer.md"))
 
@@ -549,7 +550,7 @@ class CommitPolicyGuidanceTests(unittest.TestCase):
         for phrase in ("## Before you commit, and before you publish",
                        'python3 "$SKILL_DIR/scripts/leak_scan.py" --staged',
                        "templates/migration.gitignore", ".git/hooks/pre-commit", ".leak-scan-allow",
-                       "objects/*/accounts/", "explorers/security/csv/", "Screenshots",
+                       "objects/*/accounts/", "explorers/security/csv/", "screenshots",
                        "`leak_scan.py --staged` exits 0 for each commit"):
             self.assertIn(phrase, skill)
 
@@ -583,11 +584,14 @@ class MigrationRootTests(unittest.TestCase):
         run = subprocess.run(["git", "check-ignore", "-q", relative], cwd=self.root)
         return run.returncode == 0
 
-    def test_ignore_template_keeps_source_data_out_and_migration_in(self):
-        for relative in ("filemaker-source/ddr/Mini.xml", "filemaker-source/saxml/Mini.xml",
-                         "filemaker-source/ddr/specs/00_topology.json", "migration/specs/x.json",
-                         "filemaker-source/exports/2026-01-02/Stocktakes.csv",
-                         "filemaker-source/containers/1/photo.jpg", "Mini.fmp12", "db/Old.fp7"):
+    def test_ignore_template_lists_the_raw_ddr_and_machine_files_only(self):
+        text = (ROOT / "templates" / "migration.gitignore").read_text(encoding="utf-8")
+        rules = [line for line in text.splitlines() if line and not line.startswith("#")]
+        self.assertEqual(rules, ["filemaker-source/ddr/", ".DS_Store", "Thumbs.db"])
+
+    def test_ignore_template_keeps_only_the_raw_ddr_and_machine_files_out(self):
+        for relative in ("filemaker-source/ddr/Mini.xml", "filemaker-source/ddr/Summary.xml",
+                         ".DS_Store", "migration/Thumbs.db"):
             with self.subTest(ignored=relative):
                 self.assertTrue(self.ignored(relative))
         for relative in ("migration/objects/Mini.fmp12/scripts/1-Open.txt", "migration/objects/index.tsv",
@@ -595,7 +599,10 @@ class MigrationRootTests(unittest.TestCase):
                          "migration/explorers/scripts/catalog.json",
                          "migration/explorers/scripts/csv/scripts/Mini.fmp12--0a1b2c3d/_root-001.csv",
                          "migration/explorers/assignments/agent-01.tsv", "migration/plan/00_app_summary.md",
-                         "migration/data/export-manifest.csv"):
+                         "migration/data/export-manifest.csv", "migration/specs/00_topology.json",
+                         "filemaker-source/saxml/Mini.xml", "filemaker-source/Mini.fmp12",
+                         "filemaker-source/exports/2026-01-02/Stocktakes.csv",
+                         "filemaker-source/containers/1/photo.jpg"):
             with self.subTest(tracked=relative):
                 self.assertFalse(self.ignored(relative))
 
@@ -627,6 +634,7 @@ class MigrationRootTests(unittest.TestCase):
                 self.run_py("catalog_contract.py", "verify", "--catalog", name,
                             "--csv-root", str(Path(name).parent / "csv"),
                             "--assignment", str(tsv.relative_to(self.root)))
+        self.run_py("parse_ddr.py", "filemaker-source/ddr", "migration/specs")  # as documented
         written = "\n".join(p.read_text(encoding="utf-8") for p in (self.root / "migration").rglob("*")
                             if p.is_file())
         for machine in {str(self.root), str(self.root.resolve()), str(Path.home()), str(ROOT)}:
@@ -638,6 +646,7 @@ class MigrationRootTests(unittest.TestCase):
                                 capture_output=True, text=True, check=True).stdout
         self.assertNotIn("filemaker-source/", staged)
         self.assertIn("migration/objects/Mini.fmp12/accounts/2-fixture_account.txt", staged)
+        self.assertIn("migration/specs/00_topology.json", staged)
 
 if __name__ == "__main__":
     unittest.main()

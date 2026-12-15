@@ -5,7 +5,7 @@
 ![migrate-filemaker: from a FileMaker DDR to a verified, documented rebuild plan](assets/banner.png)
 
 ![status](https://img.shields.io/badge/status-active%20development-orange)
-![tests](https://img.shields.io/badge/tests-184%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-189%20passing-brightgreen)
 ![python](https://img.shields.io/badge/python-3%20%C2%B7%20stdlib%20only-3776AB)
 ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 
@@ -27,7 +27,7 @@ FileMaker は DDR を、データベースファイルごとに 1 つの大き�
 - Python 3。追加パッケージは不要です。
 - DDR XML の完全な書き出し: FileMaker ファイルごとに 1 つの XML ファイル。`Summary.xml` があればそれも含めます。
 
-DDR の元データは git に入れません。分解したオブジェクト (`migration/objects/`) はコミットします。DDR はクライアントのデータです。移行リポジトリの設定は `templates/migration.gitignore` にあります。`scripts/leak_scan.py` は、ホームフォルダ、サーバー、メールアドレス、このマシンの名前がコミットに入っていないかを確認します。
+DDR の元データは git に入れません。分解したオブジェクト (`migration/objects/`) はコミットします。移行リポジトリの設定は `templates/migration.gitignore` にあります。`scripts/leak_scan.py` は、ホームフォルダ、サーバー、メールアドレス、このマシンの名前がコミットに入っていないかを確認します。
 
 ## インストール
 
@@ -70,11 +70,11 @@ DDR の元データは git に入れません。分解したオブジェクト (
 ```bash
 python3 scripts/explode_ddr.py RAW_DIR OBJECTS_DIR            # DDR XML -> オブジェクトファイル
 python3 scripts/catalog_contract.py snapshot|verify ...       # エクスプローラーの網羅チェック
-python3 scripts/parse_ddr.py RAW_DIR SPECS_DIR                # DDR XML -> JSON (任意)
+python3 scripts/parse_ddr.py filemaker-source/ddr migration/specs   # DDR XML -> JSON (任意)
 python3 scripts/leak_scan.py --staged                         # コミットの前に、リポジトリのルートで実行
 ```
 
-`explode_ddr.py` は、パスの中のホームフォルダ名を `<user>` に置き換えます。`file/0-options.txt` の `# host:` 行には、FileMaker のファイル名だけを書きます。`LEGEND.md` にも同じ説明があります。`SPECS_DIR` を省略すると、`parse_ddr.py` は `RAW_DIR/specs` に JSON を書きます。spec にはデータソースのパス、一致したパス、アカウント名が DDR のまま入ります。git の管理外にある DDR の置き場に置いてください。
+`explode_ddr.py` は、パスの中のホームフォルダ名を `<user>` に置き換えます。`file/0-options.txt` の `# host:` 行には、FileMaker のファイル名だけを書きます。`LEGEND.md` にも同じ説明があります。`parse_ddr.py` の JSON でも、同じように `<user>` に置き換えます。この JSON も解析結果なのでコミットできます。出力先には `migration/specs` を指定してください。省略すると、git の管理外にある DDR フォルダの中の `specs` に書きます。
 
 ## リポジトリ構成
 
