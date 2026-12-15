@@ -336,14 +336,21 @@ def build(objects):
 
 
 def is_prefill(path):
-    """Whether this script wrote the file. It writes no symlinks, so a symlink is never one."""
+    """Whether this script wrote the file: it has the marker, both maps and nothing else, and
+    each entry has its identity. It writes no symlinks, so a symlink is never one."""
     if path.is_symlink() or not path.is_file():
         return False
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except ValueError:
         return False
-    return isinstance(data, dict) and data.get("made_by") == MADE_BY
+    if not isinstance(data, dict) or set(data) != {"made_by", "scripts", "layouts"} \
+            or data["made_by"] != MADE_BY:
+        return False
+    return all(isinstance(entries, dict)
+               and all(isinstance(entry, dict) and {"source_id", "source_hash"} <= set(entry)
+                       for entry in entries.values())
+               for entries in (data["scripts"], data["layouts"]))
 
 
 def write(output, text, force):

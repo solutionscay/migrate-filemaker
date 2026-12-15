@@ -154,9 +154,12 @@ class PrefillOutputTests(unittest.TestCase):
         self.assertEqual(first.returncode, 0, first.stderr)
         self.assertIn("10 scripts, 1 layouts", first.stdout)
         self.assertEqual([p.name for p in self.output.parent.iterdir()], ["prefill.json"])
+        before = self.output.stat()
         again = self.run_script()
         self.assertEqual(again.returncode, 0)
         self.assertIn("unchanged", again.stdout)
+        after = self.output.stat()
+        self.assertEqual((after.st_ino, after.st_mtime_ns), (before.st_ino, before.st_mtime_ns))
 
     def test_another_result_needs_force(self):
         self.output.parent.mkdir()
@@ -171,7 +174,12 @@ class PrefillOutputTests(unittest.TestCase):
 
     def test_a_file_it_did_not_write_is_never_replaced(self):
         self.output.parent.mkdir()
-        for content in ("source_id,source_hash\n", "[]", '{"entries": []}'):
+        ours = {"made_by": "prefill.py", "scripts": {}, "layouts": {}}
+        for content in ("source_id,source_hash\n", "[]", '{"entries": []}',
+                        '{"made_by": "prefill.py", "notes": "keep this"}',
+                        json.dumps({**ours, "notes": "keep this"}),
+                        json.dumps({**ours, "scripts": ["keep this"]}),
+                        json.dumps({**ours, "layouts": {"a": {"notes": "keep this"}}})):
             self.output.write_text(content, encoding="utf-8")
             for extra in ((), ("--force",)):
                 result = self.run_script(*extra)
@@ -182,6 +190,19 @@ class PrefillOutputTests(unittest.TestCase):
         self.output.symlink_to(self.root / "elsewhere.json")  # dangling
         self.assertEqual(self.run_script("--force").returncode, 1)
         self.assertFalse((self.root / "elsewhere.json").exists())
+
+    def test_a_link_to_an_earlier_result_is_refused(self):
+        self.assertEqual(self.run_script().returncode, 0)
+        target = self.root / "elsewhere.json"
+        self.output.rename(target)
+        before = target.read_bytes()
+        self.output.symlink_to(target)
+        for extra in ((), ("--force",)):
+            result = self.run_script(*extra)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("did not write it", result.stderr)
+            self.assertTrue(self.output.is_symlink())
+            self.assertEqual(target.read_bytes(), before)
 
 
 class PrefillGuidanceTests(unittest.TestCase):
