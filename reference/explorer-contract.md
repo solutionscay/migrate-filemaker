@@ -31,7 +31,7 @@ Repeat `--kind` for an explorer that covers several kinds. A kind the solution d
 - `file`, `kind`, `id`, `name`, `lines`: copied from the index.
 - `output_file`: the CSV for this row, relative to `CSV_ROOT`. It is one batch of up to 50 objects (`--batch-size`) or 6000 object lines (`--batch-lines`) from one file, kind and folder. It starts with the kind, so CSVs land at `CSV_ROOT/<kind>/...`; that is intended.
 
-A batch is the unit of parallel work. Give each agent whole batches. Two agents never write the same CSV.
+A batch is the unit of parallel work. Give each agent whole batches. Two agents never write the same CSV. `assign` (see SKILL.md, Step 3) does this: one TSV per agent, with one explorer per agent when there are enough agents.
 
 If `snapshot` says the objects changed, move the old CSVs away, run it again with `--force`, and classify again. Do not carry rows forward.
 

@@ -4,7 +4,7 @@
     catalog_contract.py snapshot --objects OBJECTS_DIR --kind scripts [--kind ...] --output CATALOG
     catalog_contract.py verify --catalog CATALOG [--catalog ...] [--csv-root CSV_ROOT] [--assignment AGENT_TSV]
     catalog_contract.py verify --assignment AGENT_TSV
-    catalog_contract.py assign --catalog CATALOG [--catalog ...] --agents N --output DIR
+    catalog_contract.py assign --catalog CATALOG [--catalog ...] --agents N --output DIR [--force]
 
 One identity per index row of the chosen kinds. source_id is the row's path (it holds the
 file, kind and id, and stays unique where the DDR gives an item no id); source_hash is the
@@ -14,6 +14,9 @@ batch of objects in the same file, kind and folder.
 verify checks every catalog it is given or, with --assignment alone, every catalog the TSV
 names. Each is checked against the csv folder next to it; --csv-root names another folder and
 goes with one catalog only.
+
+assign gives each agent batches of one catalog when there are at least as many agents as
+catalogs. One output folder holds one assignment: a different one needs --force.
 
 The catalog stores "objects" relative to the catalog's own folder (format 3), so a catalog
 verifies from any working folder and in any clone. Snapshot upgrades a format 2 catalog in
@@ -25,6 +28,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import io
 import json
 import os
 import re
@@ -315,32 +319,103 @@ def catalog_share(
     return named or {batch for batch in batches if batch[1].split("/", 1)[0] in kinds}
 
 
-def assign(args: argparse.Namespace) -> int:
-    """Pack whole batches into N agents of near-equal object lines, one TSV per agent."""
-    batches: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    for path in args.catalog:
-        catalog = json.loads(path.read_text(encoding="utf-8"))
-        for entry in catalog["entries"]:
-            # The path as the caller gave it: run assign from the migration root with
-            # root-relative --catalog paths, so the TSV holds no machine path.
-            batches.setdefault((path.as_posix(), entry["output_file"]), []).append(entry)
-    loads = [0] * args.agents
-    shares: list[list[tuple[str, str]]] = [[] for _ in range(args.agents)]
-    for key in sorted(batches, key=lambda k: -sum(e["lines"] for e in batches[k])):
+def pack(weights: dict[Any, int], bins: int) -> list[list[Any]]:
+    """Spread the keys over bins of near-equal weight, the heaviest key first."""
+    loads = [0] * bins
+    packed: list[list[Any]] = [[] for _ in range(bins)]
+    for key in sorted(weights, key=lambda k: -weights[k]):
         i = loads.index(min(loads))
-        shares[i].append(key)
-        loads[i] += sum(e["lines"] for e in batches[key])
-    args.output.mkdir(parents=True, exist_ok=True)
+        packed[i].append(key)
+        loads[i] += weights[key]
+    return packed
+
+
+def share_batches(catalogs: dict[str, dict[str, int]], agents: int) -> list[list[tuple[str, str]]]:
+    """Each agent's batches, from the lines of every batch of every catalog. One catalog per
+    agent when there are enough agents; if not, whole catalogs are merged, the smallest first."""
+    totals = {name: sum(batches.values()) for name, batches in catalogs.items()}
+    if agents < len(catalogs):
+        return [[(name, batch) for name in group for batch in catalogs[name]]
+                for group in pack(totals, agents)]
+    counts = dict.fromkeys(catalogs, 1)
+    for _ in range(agents - len(catalogs)):
+        # The next agent goes to the catalog with the most lines per agent and a batch to spare.
+        open_to_more = [name for name in catalogs if counts[name] < len(catalogs[name])]
+        if not open_to_more:
+            break
+        counts[max(open_to_more, key=lambda name: totals[name] / counts[name])] += 1
+    return [[(name, batch) for batch in share]
+            for name, batches in catalogs.items() for share in pack(batches, counts[name]) if share]
+
+
+def assign(args: argparse.Namespace) -> int:
+    """Pack whole batches into at most N agents, one TSV per agent."""
+    if args.agents < 1:
+        raise ValueError("--agents must be 1 or more")
+    entries: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    catalogs: dict[str, dict[str, int]] = {}
+    explorers: dict[str, str] = {}
+    for path in unique_paths(args.catalog):
+        # The path as the caller gave it: run assign from the migration root with
+        # root-relative --catalog paths, so the TSV holds no machine path.
+        name = path.as_posix()
+        explorers[name] = slug(path.resolve().parent.name)
+        for entry in json.loads(path.read_text(encoding="utf-8"))["entries"]:
+            entries.setdefault((name, entry["output_file"]), []).append(entry)
+            lines = catalogs.setdefault(name, {})
+            lines[entry["output_file"]] = lines.get(entry["output_file"], 0) + entry["lines"]
+    if not catalogs:
+        raise ValueError("the catalogs list no objects")
+    shares = share_batches(catalogs, args.agents)
+    files: dict[str, str] = {}
+    report = []
     for n, share in enumerate(shares, 1):
-        out = args.output / f"agent-{n:02d}.tsv"
-        with out.open("w", newline="", encoding="utf-8") as handle:
-            writer = csv.writer(handle, delimiter="\t")
-            writer.writerow(["catalog", "output_file", "source_id", "lines"])
-            for catalog, output_file in share:
-                for entry in batches[(catalog, output_file)]:
-                    writer.writerow([catalog, output_file, entry["source_id"], entry["lines"]])
-        print(f"{out}: {len(share)} batches, {loads[n - 1]} lines")
+        names = list(dict.fromkeys(explorers[catalog] for catalog, _ in share))
+        # A run for one catalog needs no explorer in the file name.
+        suffix = "" if len(catalogs) == 1 else f"-{names[0]}" if len(names) == 1 else "-mixed"
+        text = io.StringIO(newline="")
+        writer = csv.writer(text, delimiter="\t")
+        writer.writerow(["catalog", "output_file", "source_id", "lines"])
+        for catalog, output_file in share:
+            for entry in entries[(catalog, output_file)]:
+                writer.writerow([catalog, output_file, entry["source_id"], entry["lines"]])
+        file_name = f"agent-{n:02d}{suffix}.tsv"
+        files[file_name] = text.getvalue()
+        load = sum(catalogs[catalog][output_file] for catalog, output_file in share)
+        mixed = f" ({', '.join(names)})" if len(names) > 1 else ""
+        report.append(f"{args.output / file_name}: {len(share)} batches, {load} lines{mixed}")
+    write_assignment(args.output, files, getattr(args, "force", False))
+    print("\n".join(report))
+    if args.agents < len(catalogs):
+        print(f"note: {len(catalogs)} explorers for {args.agents} agent(s), so some agents get more "
+              f"than one; use --agents {len(catalogs)} or more to keep them apart")
+    elif len(shares) < args.agents:
+        print(f"note: {len(shares)} of {args.agents} agents used; there are no more batches to split")
     return 0
+
+
+def write_assignment(output: Path, files: dict[str, str], force: bool) -> None:
+    """Write the agent TSVs. Those of another assignment are never mixed in or replaced
+    unasked: agents may be working from them."""
+    old = sorted(path for path in output.glob("agent-*.tsv")
+                 if re.fullmatch(r"agent-\d+(-.+)?\.tsv", path.name))
+    if {path.name: path.read_bytes() for path in old} == {
+        name: text.encode("utf-8") for name, text in files.items()
+    }:
+        print("assignment unchanged")
+        return
+    if old and not force:
+        raise ValueError(
+            f"{output} already holds another assignment ({len(old)} file(s): "
+            f"{', '.join(path.name for path in old)}); nothing was written. Use another --output, "
+            "or --force to delete those files and write the new ones"
+        )
+    for path in old:
+        path.unlink()
+        print(f"deleted {path}")
+    output.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        (output / name).write_bytes(text.encode("utf-8"))
 
 
 class Once(argparse.Action):
@@ -374,6 +449,8 @@ def parse_args() -> argparse.Namespace:
     share.add_argument("--catalog", required=True, type=Path, action="append")
     share.add_argument("--agents", required=True, type=int)
     share.add_argument("--output", required=True, type=Path)
+    share.add_argument("--force", action="store_true",
+                       help="delete the agent TSVs of another assignment in --output first")
     return parser.parse_args()
 
 

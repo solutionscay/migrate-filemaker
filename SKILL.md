@@ -73,7 +73,9 @@ python3 "$SKILL_DIR/scripts/catalog_contract.py" assign --agents 20 --output "$O
 ```
 
 - Run `assign` from the repository root with these relative paths. Each TSV's `catalog` column keeps the path as given, and `verify --assignment` reads it from the same root.
-- `assign` packs whole batches into agents of near-equal lines; one TSV per agent. About 20,000 object lines is a fair share for one agent. Pack one explorer per agent where you can, so each agent reads one workflow.
+- Give every explorer's catalog to one `assign` command. It writes one TSV per agent, named for its explorer: `agent-01-layouts.tsv`. With one catalog, the name is `agent-01.tsv`.
+- About 20,000 object lines is a fair share for one agent. With at least as many agents as catalogs, `assign` keeps one explorer per agent, so each agent reads one workflow, and gives the extra agents to the explorers with the most lines. With fewer agents, it merges whole explorers, the smallest first; a TSV with more than one is `agent-NN-mixed.tsv`. It prints the lines of each agent: change `--agents` when a share is far from fair.
+- One `--output` folder holds one assignment. `assign` stops when the folder holds another one. Use another folder, or `--force` to delete the old agent TSVs, but not while agents work from them.
 - When the two rules conflict, apply them in this order. First, keep one explorer per agent. Second, merge small explorers into one agent only when each is far below the fair share. Third, split one explorer across agents only when it is far above the fair share.
 - Each agent proves its own share with `verify --assignment <its tsv>` before it reports. This checks the agent's batches of every catalog in the TSV.
 - An agent may use a helper script to pre-fill mechanical columns (counts, callers, census lines). It still reads each object and writes the meaning, purpose and target columns itself.

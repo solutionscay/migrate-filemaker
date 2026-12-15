@@ -457,6 +457,70 @@ class SeveralCatalogsTests(unittest.TestCase):
         path.write_text(path.read_text(encoding="utf-8").replace("-001.csv", "-009.csv"), encoding="utf-8")
         self.assertIn("run assign again", self.fails("verify", "--assignment", tsv))
 
+    def assign(self, agents, *kinds):
+        return ["assign", "--agents", str(agents), "--output", "out", *self.catalogs(*kinds)]
+
+    def assigned(self):
+        """Per agent TSV: the explorers in it. Every batch must be in one TSV only."""
+        result, seen = {}, []
+        for tsv in sorted((self.root / "out").iterdir()):
+            with tsv.open(newline="", encoding="utf-8") as handle:
+                rows = list(csv.DictReader(handle, delimiter="\t"))
+            result[tsv.name] = sorted({row["catalog"].split("/")[2] for row in rows})
+            seen += sorted({(row["catalog"], row["output_file"]) for row in rows})
+        self.assertEqual(len(seen), len(set(seen)))
+        return result, len(seen)
+
+    def test_assign_keeps_one_explorer_per_agent(self):
+        for agents in (4, 5, 6):
+            with self.subTest(agents=agents):
+                shutil.rmtree(self.root / "out", ignore_errors=True)
+                self.ok(*self.assign(agents, *self.KINDS))
+                result, batches = self.assigned()
+                self.assertEqual((len(result), batches), (agents, 7))
+                for name, explorers in result.items():
+                    self.assertEqual(len(explorers), 1, result)
+                    self.assertTrue(name.endswith(f"-{explorers[0]}.tsv"), name)
+        self.assertEqual(list(result), [
+            "agent-01-layouts.tsv", "agent-02-layouts.tsv", "agent-03-scripts.tsv",
+            "agent-04-scripts.tsv", "agent-05-tables.tsv", "agent-06-value-lists.tsv"])
+
+    def test_assign_merges_the_smallest_explorers_whole_when_agents_are_few(self):
+        out = self.ok(*self.assign(3, *self.KINDS))
+        result, batches = self.assigned()
+        self.assertEqual(batches, 7)
+        self.assertEqual(result, {"agent-01-scripts.tsv": ["scripts"], "agent-02-layouts.tsv": ["layouts"],
+                                  "agent-03-mixed.tsv": ["tables", "value-lists"]})
+        self.assertIn("use --agents 4 or more", out)
+        self.assertEqual(self.ok("verify", "--assignment", "out/agent-03-mixed.tsv").count("exactly once"), 2)
+
+    def test_assign_one_catalog_keeps_its_file_names(self):
+        self.ok(*self.assign(2, "scripts"))
+        self.assertEqual(list(self.assigned()[0]), ["agent-01.tsv", "agent-02.tsv"])
+
+    def test_assign_writes_no_empty_file_and_counts_a_repeated_catalog_once(self):
+        out = self.ok(*self.assign(9, "scripts", "scripts"))
+        result, batches = self.assigned()
+        self.assertEqual((len(result), batches), (3, 3))
+        self.assertIn("3 of 9 agents used", out)
+        self.assertIn("--agents must be 1 or more", self.fails(*self.assign(0, "scripts")))
+
+    def test_assign_does_not_replace_another_assignment_unasked(self):
+        self.ok(*self.assign(3, "scripts"))
+        keep = self.root / "out" / "agent-notes.tsv"
+        keep.write_text("mine\n", encoding="utf-8")
+        before = {p.name: p.read_bytes() for p in (self.root / "out").iterdir()}
+        self.assertIn("assignment unchanged", self.ok(*self.assign(3, "scripts")))
+        for other in (self.assign(1, "layouts"), self.assign(4, *self.KINDS)):
+            error = self.fails(*other)
+            self.assertIn("agent-01.tsv, agent-02.tsv, agent-03.tsv", error)
+            self.assertIn("--force", error)
+            self.assertEqual({p.name: p.read_bytes() for p in (self.root / "out").iterdir()}, before)
+        out = self.ok(*self.assign(1, "layouts"), "--force")
+        self.assertEqual(out.count("deleted "), 3)
+        self.assertEqual(sorted(p.name for p in (self.root / "out").iterdir()),
+                         ["agent-01.tsv", "agent-notes.tsv"])
+
 
 class GuidanceRegressionTests(unittest.TestCase):
     def read_scope(self):
